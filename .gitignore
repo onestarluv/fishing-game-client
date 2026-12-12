@@ -1,0 +1,14 @@
+# Godot
+.godot/
+*.translation
+export.cfg
+export_credentials.cfg
+build/
+
+# 재배포 금지·출처 확인 필요 에셋 (tools/copy_assets.sh 로 다시 만든다)
+assets/thirdparty/
+assets/audio/bgm/
+
+# 개인 설정 (서버 주소·토큰)
+config/backend.local.cfg
+font/

@@ -1,0 +1,43 @@
+{
+	"version": 1,
+	"_comment": "id 와 weight 는 백엔드 BalanceSettings(물고기 ID -> 가중치)와, base_price 는 시세 정책의 기준가와 맞춘다. 실제 확률·가격은 서버가 결정하며, 이 파일은 표시·오프라인 목업용 사본이다. difficulty·icon·tint·description 은 클라이언트 전용.",
+	"rarities": {
+		"junk":      {"name": "잡동사니", "color": "#9a9a9a", "order": 0},
+		"common":    {"name": "흔함",     "color": "#e8e8e8", "order": 1},
+		"uncommon":  {"name": "드묾",     "color": "#7fd17f", "order": 2},
+		"rare":      {"name": "희귀",     "color": "#6fb4ff", "order": 3},
+		"epic":      {"name": "영웅",     "color": "#d08bff", "order": 4},
+		"legendary": {"name": "전설",     "color": "#ffcc4d", "order": 5}
+	},
+	"icons": {
+		"fish_blue":   {"path": "res://assets/thirdparty/limezu/fishing/fish_blue.png"},
+		"fish_green":  {"path": "res://assets/thirdparty/limezu/fishing/fish_green.png"},
+		"fish_orange": {"path": "res://assets/thirdparty/limezu/fishing/fish_orange.png"},
+		"fish_red":    {"path": "res://assets/thirdparty/limezu/fishing/fish_red.png"},
+		"boot":        {"path": "res://assets/thirdparty/limezu/fishing/boot.png"},
+		"branch":      {"path": "res://assets/thirdparty/limezu/fishing/branch.png"},
+		"golden_fish": {"path": "res://assets/thirdparty/limezu/fishing/fishing_theme.png", "region": [100, 150, 24, 13]}
+	},
+	"fish": [
+		{"id": "branch", "name": "나뭇가지", "rarity": "junk", "weight": 10, "base_price": 1, "difficulty": 0.05,
+		 "icon": "branch", "tint": "#ffffff", "description": "물에 불은 나뭇가지. 그래도 손맛은 있었다."},
+		{"id": "old_boot", "name": "낡은 장화", "rarity": "junk", "weight": 8, "base_price": 2, "difficulty": 0.1,
+		 "icon": "boot", "tint": "#ffffff", "description": "한 짝뿐인 장화. 주인은 어디 갔을까."},
+		{"id": "pale_chub", "name": "피라미", "rarity": "common", "weight": 25, "base_price": 8, "difficulty": 0.2,
+		 "icon": "fish_blue", "tint": "#d8f0ff", "description": "냇가 어디에나 있는 작은 물고기."},
+		{"id": "crucian_carp", "name": "붕어", "rarity": "common", "weight": 30, "base_price": 10, "difficulty": 0.25,
+		 "icon": "fish_green", "tint": "#e6e0b0", "description": "낚시의 기본. 찌가 쏙 들어가면 붕어다."},
+		{"id": "mandarin_fish", "name": "쏘가리", "rarity": "uncommon", "weight": 12, "base_price": 35, "difficulty": 0.45,
+		 "icon": "fish_orange", "tint": "#ffe0a0", "description": "표범 무늬의 민물 사냥꾼."},
+		{"id": "catfish", "name": "메기", "rarity": "uncommon", "weight": 10, "base_price": 30, "difficulty": 0.5,
+		 "icon": "fish_green", "tint": "#8a8070", "description": "수염이 멋진 바닥의 주인."},
+		{"id": "rainbow_trout", "name": "무지개송어", "rarity": "rare", "weight": 5, "base_price": 80, "difficulty": 0.65,
+		 "icon": "fish_blue", "tint": "#ffc0e0", "description": "비늘에 무지개가 비친다."},
+		{"id": "red_snapper", "name": "참돔", "rarity": "rare", "weight": 4, "base_price": 100, "difficulty": 0.7,
+		 "icon": "fish_red", "tint": "#ffffff", "description": "바다의 귀한 손님. 왜 여기 있는지는 모른다."},
+		{"id": "starlight_koi", "name": "밤하늘 비단잉어", "rarity": "epic", "weight": 1.5, "base_price": 300, "difficulty": 0.85,
+		 "icon": "fish_orange", "tint": "#b0c8ff", "description": "밤하늘을 닮은 무늬. 해 질 녘에만 모습을 드러낸다는 소문이 있다."},
+		{"id": "golden_carp", "name": "황금 잉어", "rarity": "legendary", "weight": 0.5, "base_price": 1000, "difficulty": 0.95,
+		 "icon": "golden_fish", "tint": "#ffffff", "description": "전설 속 그 잉어. 잡으면 소원 하나쯤은 들어줄지도."}
+	]
+}

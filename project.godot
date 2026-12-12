@@ -1,0 +1,42 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="낚시 온라인 (가제)"
+config/description="여러 플레이어가 한 선착장에서 함께 낚시하는 온라인 낚시 게임 클라이언트 기본 틀"
+run/main_scene="res://scenes/main.tscn"
+config/features=PackedStringArray("4.7")
+
+[autoload]
+
+FishDB="*res://scripts/autoload/fish_db.gd"
+Backend="*res://scripts/autoload/backend.gd"
+GameState="*res://scripts/autoload/game_state.gd"
+Lobby="*res://scripts/autoload/lobby.gd"
+Sfx="*res://scripts/autoload/sfx.gd"
+
+[display]
+
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+
+[gui]
+
+theme/custom_font="res://font/Mulmaru.ttf"
+theme/default_font_size=12
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=0
+environment/defaults/default_clear_color=Color(0.04, 0.04, 0.08, 1)

@@ -1,0 +1,6 @@
+# Godot 기본: 텍스트는 LF 로 통일
+* text=auto eol=lf
+*.wav binary
+*.png binary
+*.mp3 binary
+*.ttf binary
