@@ -26,7 +26,7 @@ func _ready() -> void:
 	_scene.teleport_local(WorldMap.cell_center(Vector2i(39, 44)), 3)
 	await _wait(5.0)
 	await _shot(out, "02_beach_pier")
-	# 등대 곶
+	# 등대 언덕
 	_scene.teleport_local(WorldMap.cell_center(Vector2i(88, 21)), 3)
 	await _wait(1.0)
 	await _shot(out, "03_lighthouse")

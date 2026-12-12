@@ -142,7 +142,7 @@ func _test_world_map() -> void:
 	var zones := {}
 	for s in w.fishing_spots:
 		zones[w.zone_at(s["pos"])] = true
-	_check(zones.has("선착장") and zones.has("모래 해변") and zones.has("등대 곶"), "선착장·해변·등대 곶에서 낚시 가능 (%s)" % ", ".join(zones.keys()))
+	_check(zones.has("선착장") and zones.has("모래 해변") and zones.has("등대 언덕"), "선착장·해변·등대 언덕에서 낚시 가능 (%s)" % ", ".join(zones.keys()))
 	_check(not w.is_walkable_cell(Vector2i(50, 60)), "바다는 못 지나감")
 	_check(w.is_pier(Vector2i(39, 52)) and w.is_walkable_cell(Vector2i(39, 52)), "선착장은 지나갈 수 있음")
 	_check(w.can_fish(WorldMap.cell_center(Vector2i(39, 59)), 3), "선착장 끝에서 아래로 던질 수 있음")
@@ -154,11 +154,11 @@ func _test_world_map() -> void:
 	_check(roles.has("merchant") and roles.has("curator") and roles.has("rodshop") and roles.has("keeper"), "NPC 4명 (상인·도감·낚시점·등대지기)")
 	var cape_spot: Dictionary = {}
 	for s in w.fishing_spots:
-		if w.zone_at(s["pos"]) == "등대 곶":
+		if w.zone_at(s["pos"]) == "등대 언덕":
 			cape_spot = s
 			break
 	var path := w.find_path(w.spawn_px, cape_spot.get("pos", w.spawn_px))
-	_check(path.size() > 20, "광장에서 등대 곶까지 길찾기 (%d칸)" % path.size())
+	_check(path.size() > 20, "광장에서 등대 언덕까지 길찾기 (%d칸)" % path.size())
 	var ok_path := true
 	for p in path:
 		ok_path = ok_path and w.is_walkable_cell(WorldMap.to_cell(p))
