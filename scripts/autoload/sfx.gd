@@ -12,6 +12,7 @@ const SFX := {
 	"close": "res://assets/audio/sfx/close.wav",
 	"click": "res://assets/audio/sfx/cursor.wav",
 	"coin": "res://assets/audio/sfx/confirm.wav",
+	"wrong": "res://assets/audio/sfx/cancel.wav",
 }
 const BGM_PATH := "res://assets/audio/bgm/fishing_paradise.mp3"
 

@@ -3,7 +3,8 @@ extends Node
 ##
 ##   Godot --headless --path . res://tests/smoke_test.tscn -- --no-save
 ##
-## 데이터 → 응답 파싱 → 목업 백엔드(멱등성·오류) → 낚시 장면 한 사이클 자동 플레이를 검사하고
+## 데이터 → 응답 파싱 → 목업 백엔드(멱등성·오류) → 맵(충돌·낚시 자리·길찾기) → 방향키 미니게임
+## → 맵 장면에서 자동 낚시(두 미니게임) · NPC(도감 등록·판매) · 온라인 위치 동기화를 검사하고
 ## 실패 개수를 종료 코드로 돌려준다.
 
 var _fails := 0
@@ -24,7 +25,9 @@ func _ready() -> void:
 	_test_envelope()
 	await _test_mock_backend()
 	await _test_retry_same_key()
-	await _test_fishing_cycle()
+	_test_world_map()
+	await _test_arrow_minigame()
+	await _test_world_session()
 
 	if _fails == 0:
 		print("SMOKE TEST: 모두 통과")
@@ -106,7 +109,8 @@ func _test_mock_backend() -> void:
 	_check(r.ok, "Backend.fish() 성공")
 	var caught := GameState.apply_fish(r)
 	_check(not caught.is_empty() and GameState.count_of(caught["fish"].id) >= 1, "인벤토리 반영")
-	_check(GameState.is_discovered(caught["fish"].id), "도감 등록")
+	_check(GameState.is_caught(caught["fish"].id) and not GameState.is_discovered(caught["fish"].id), "잡기만 하면 등록 대기")
+	_check(GameState.pending_registration().has(caught["fish"].id), "등록 대기 목록에 있음")
 	var before := GameState.balance
 	var s: BackendResult = await Backend.sell(caught["fish"].id, 1)
 	GameState.apply_sale(s)
@@ -128,72 +132,171 @@ func _test_retry_same_key() -> void:
 	GameState.apply_profile(Backend.mock.snapshot())
 
 
-func _test_fishing_cycle() -> void:
-	print("[선착장 · 낚시 한 사이클]")
+func _test_world_map() -> void:
+	print("[맵]")
+	var w := WorldMap.new()
+	_check(w.load_map("harbor"), "harbor 맵 로드 (%dx%d)" % [w.width, w.height])
+	_check(w.is_walkable_px(w.spawn_px), "시작 위치에 설 수 있음")
+	_check(w.fishing_dir_at(w.spawn_px) < 0, "마을 광장에서는 낚시 불가")
+	_check(w.fishing_spots.size() > 50, "낚시 가능한 자리 여러 곳 (%d)" % w.fishing_spots.size())
+	var zones := {}
+	for s in w.fishing_spots:
+		zones[w.zone_at(s["pos"])] = true
+	_check(zones.has("선착장") and zones.has("모래 해변") and zones.has("등대 곶"), "선착장·해변·등대 곶에서 낚시 가능 (%s)" % ", ".join(zones.keys()))
+	_check(not w.is_walkable_cell(Vector2i(50, 60)), "바다는 못 지나감")
+	_check(w.is_pier(Vector2i(39, 52)) and w.is_walkable_cell(Vector2i(39, 52)), "선착장은 지나갈 수 있음")
+	_check(w.can_fish(WorldMap.cell_center(Vector2i(39, 59)), 3), "선착장 끝에서 아래로 던질 수 있음")
+	_check(not w.can_fish(WorldMap.cell_center(Vector2i(39, 52)), 3), "선착장 가운데서 판자 쪽으로는 못 던짐")
+	var roles := []
+	for n in w.npc_defs:
+		roles.append(n["role"])
+		_check(not w.is_walkable_cell(Vector2i(int(n["at"][0]), int(n["at"][1]))), "%s 자리는 막혀 있음" % n["name"])
+	_check(roles.has("merchant") and roles.has("curator") and roles.has("rodshop") and roles.has("keeper"), "NPC 4명 (상인·도감·낚시점·등대지기)")
+	var cape_spot: Dictionary = {}
+	for s in w.fishing_spots:
+		if w.zone_at(s["pos"]) == "등대 곶":
+			cape_spot = s
+			break
+	var path := w.find_path(w.spawn_px, cape_spot.get("pos", w.spawn_px))
+	_check(path.size() > 20, "광장에서 등대 곶까지 길찾기 (%d칸)" % path.size())
+	var ok_path := true
+	for p in path:
+		ok_path = ok_path and w.is_walkable_cell(WorldMap.to_cell(p))
+	_check(ok_path, "길이 전부 지나갈 수 있는 칸")
+	_check(w.lamp_px == Vector2.INF, "build 전에는 등대 불빛 없음")
+	w.free()
+
+
+func _test_arrow_minigame() -> void:
+	print("[방향키 미니게임]")
+	var m := ArrowMinigame.new()
+	add_child(m)
+	var result := {"done": false, "ok": false}
+	m.finished.connect(func(ok: bool):
+		result["done"] = true
+		result["ok"] = ok)
+	m.start(0.5, 0)
+	_check(m.sequence.size() >= 4 and m.sequence.size() <= 8, "화살표 %d개" % m.sequence.size())
+	var before := m.time_left
+	m.press((m.sequence[0] + 1) % 4)
+	_check(m.index == 0 and m.mistakes == 1 and m.time_left < before - 0.5, "틀리면 시간 감소, 진행 안 됨")
+	for d in m.sequence.duplicate():
+		m.press(d)
+	_check(result["done"] and result["ok"], "끝까지 맞게 누르면 성공")
+	result["done"] = false
+	m.start(1.0, 0)
+	m.time_left = 0.05
+	await get_tree().create_timer(0.2).timeout
+	_check(result["done"] and not result["ok"], "시간이 다 되면 실패")
+	m.queue_free()
+
+
+func _wait_until(cond: Callable, limit: float) -> bool:
+	var waited := 0.0
+	while not cond.call() and waited < limit:
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+	return cond.call()
+
+
+func _test_world_session() -> void:
+	print("[맵 장면 · 온라인 · 낚시 · NPC]")
 	var scene: Node = load("res://scenes/main.tscn").instantiate()
-	scene.autoplay = true
-	var feed := {"local_catch": false, "other_states": 0}
+	var feed := {"local_catch": 0, "other_states": 0, "other_moves": 0}
 	Lobby.catch_announced.connect(func(id: String, _fid: String):
 		if id == Lobby.local_id:
-			feed["local_catch"] = true
-	)
+			feed["local_catch"] += 1)
 	Lobby.player_state_changed.connect(func(id: String, _s: String):
 		if id != Lobby.local_id:
-			feed["other_states"] += 1
-	)
+			feed["other_states"] += 1)
+	Lobby.player_moved.connect(func(id: String, _p: Vector2, _d: int, _m: bool):
+		if id != Lobby.local_id:
+			feed["other_moves"] += 1)
 	add_child(scene)
+	await _wait_until(func(): return scene._local != null, 5.0)
+	_check(Lobby.players.size() == 5 and Lobby.local_id != "", "접속: 나 + 봇 4명 (%d명)" % Lobby.players.size())
+	_check(scene._avatars.size() == Lobby.players.size(), "플레이어마다 아바타 하나")
+	_check(scene._npcs.size() == 4, "NPC 4명 배치")
+	_check(scene._local.position.distance_to(scene._world.spawn_px) < 1.0, "시작 위치에서 시작")
+	_check(scene._world.lamp_px != Vector2.INF, "등대 불빛 위치")
+
+	# 내 위치 동기화: 낚시 자리로 옮기면 서버(목업)가 내 위치를 안다
+	var spot: Dictionary = {}
+	for s in scene._world.fishing_spots:
+		if scene._world.zone_at(s["pos"]) == "선착장":
+			spot = s
+			break
+	scene.teleport_local(spot["pos"], spot["dir"])
+	await get_tree().create_timer(0.3).timeout
+	var mock: MockPresence = Lobby.transport()
+	_check(mock.local_position().distance_to(spot["pos"]) < 1.0, "내 위치가 서버로 전달됨")
+
 	var total_before := 0
 	for id in GameState.inventory:
 		total_before += GameState.inventory[id]
-	var result := {"done": false, "fish": ""}
+	var caught: Array = []
 	scene.cycle_finished.connect(func(ok: bool, fid: String):
 		if ok:
-			result["done"] = true
-			result["fish"] = fid
-	)
+			caught.append(fid))
 	Engine.time_scale = 4.0
-	var waited := 0.0
-	while (not result["done"] or not feed["local_catch"]) and waited < 120.0:
-		await get_tree().process_frame
-		waited += get_process_delta_time()
+	for kind in ["reel", "arrows"]:
+		scene.force_minigame = kind
+		scene.autoplay = true
+		var n := caught.size()
+		await _wait_until(func(): return caught.size() > n, 120.0)
+		scene.autoplay = false
+		await _wait_until(func(): return scene.state == scene.State.RESULT, 10.0)
+		scene._close_result()
+		_check(caught.size() > n, "자동 플레이로 물고기 획득 — %s 미니게임 (%s)" % [kind, caught.back() if caught.size() > n else "-"])
 	Engine.time_scale = 1.0
-	_check(Lobby.players.size() == 5 and Lobby.local_id != "", "선착장 접속: 나 + 봇 4명 (%d명)" % Lobby.players.size())
-	_check(scene._avatars.size() == Lobby.players.size(), "플레이어마다 아바타 하나")
-	var spots := {}
-	for id in Lobby.players:
-		spots[Lobby.players[id]["spot"]] = true
-	_check(spots.size() == Lobby.players.size(), "자리 겹침 없음")
-	_check(result["done"], "자동 플레이로 물고기 획득 (%s)" % result["fish"])
+	await _wait_until(func(): return feed["local_catch"] >= 2, 5.0)
 	var total_after := 0
 	for id in GameState.inventory:
 		total_after += GameState.inventory[id]
-	_check(total_after == total_before + 1, "가방 수량 +1")
-	_check(feed["local_catch"], "내 획득이 방 전체 알림(catch)으로 돌아옴")
-	_check(feed["other_states"] > 0, "다른 플레이어 상태 변화 수신 (%d건)" % feed["other_states"])
-	# 자리 옮기기
-	var me: Dictionary = Lobby.local_info()
-	var target := Lobby.next_free_spot(int(me["spot"]), 1)
-	if target < 0:
-		target = Lobby.next_free_spot(int(me["spot"]), -1)
-	Lobby.request_move(target)
+	_check(total_after == total_before + 2, "가방 수량 +2 (%d → %d)" % [total_before, total_after])
+	_check(feed["local_catch"] >= 2, "내 획득이 방 전체 알림(catch)으로 돌아옴")
+	_check(feed["other_states"] > 0, "다른 플레이어 낚시 상태 수신 (%d건)" % feed["other_states"])
+	_check(feed["other_moves"] > 0, "다른 플레이어 이동 수신 (%d건)" % feed["other_moves"])
+
+	# 걷기: 오른쪽 키를 누르고 있으면 움직이고, 바다로는 못 들어간다
+	scene.teleport_local(scene._world.spawn_px, 3)
+	var start: Vector2 = scene._local.position
+	scene.move_override = Vector2(1, 0)
+	await get_tree().create_timer(0.4).timeout
+	scene.move_override = Vector2.ZERO
 	await get_tree().process_frame
+	_check(scene._local.position.x > start.x + 10.0 and scene._local.dir == 0, "오른쪽으로 걷기 (%.0f → %.0f)" % [start.x, scene._local.position.x])
+	# 선착장 끝에서 아래로 계속 걸어도 바다에 빠지지 않는다
+	scene.teleport_local(WorldMap.cell_center(Vector2i(39, 59)), 3)
+	scene.move_override = Vector2(0, 1)
+	await get_tree().create_timer(0.5).timeout
+	scene.move_override = Vector2.ZERO
 	await get_tree().process_frame
-	_check(int(Lobby.local_info().get("spot", -1)) == target, "빈자리로 옮기기 (%d)" % target)
-	var taken := ""
-	for id in Lobby.players:
-		if id != Lobby.local_id:
-			taken = id
-	var errors := []
-	Lobby.server_error.connect(func(code: String): errors.append(code))
-	Lobby.request_move(int(Lobby.players[taken]["spot"]))
-	await get_tree().process_frame
-	await get_tree().process_frame
-	var other_row := Lobby.free_spot_other_row(target, 1 if target < Lobby.SPOTS_PER_ROW else -1)
-	Lobby.request_move(other_row)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	_check(errors.has("spot_taken"), "남의 자리로는 못 옮김")
-	_check(int(Lobby.local_info().get("spot", -1)) == other_row, "다른 줄로 옮기기 (%d)" % other_row)
+	_check(scene._world.is_walkable_px(scene._local.position) and scene._local.position.y < 60 * 16, "바다로는 못 걸어 들어감")
+
+	# NPC: 도감 관리인 → 등록 대기 물고기 등록, 상인 → 판매 창 (대화는 자동 진행)
+	scene._dialogue.auto = true
+	var pending := GameState.pending_registration()
+	_check(not pending.is_empty(), "잡은 물고기가 등록 대기 중 (%d종)" % pending.size())
+	await scene.npc_action(scene.npc_by_role("curator"))
+	_check(GameState.pending_registration().is_empty() and GameState.is_discovered(pending[0]), "도감 관리인에게 등록")
+	_check(scene._collection.visible and scene._collection._tabs.current_tab == 1, "등록 후 도감 화면")
+	scene._collection.close()
+	await scene.npc_action(scene.npc_by_role("merchant"))
+	_check(scene._collection.visible and scene._collection._can_sell, "상인과 대화하면 판매 가능한 가방")
+	var fid := ""
+	for id in GameState.inventory:
+		fid = id
+	var before := GameState.balance
+	await scene._collection._sell(fid, 1)
+	_check(GameState.balance > before or FishDB.get_fish(fid).base_price == 0, "상인에게 판매 (%d → %dG)" % [before, GameState.balance])
+	scene._collection.close()
+	scene._collection.open(0)
+	_check(not scene._collection._can_sell, "그냥 연 가방에서는 못 팖")
+	scene._collection.close()
+	await scene.npc_action(scene.npc_by_role("keeper"))
+	_check(not scene._dialogue.visible, "등대지기 대화가 끝남")
+
 	scene.queue_free()
 	await get_tree().process_frame
-	_check(Lobby.players.is_empty(), "장면을 나가면 선착장에서 나감")
+	_check(Lobby.players.is_empty(), "장면을 나가면 방에서 나감")

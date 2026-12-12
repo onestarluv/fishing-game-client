@@ -1,6 +1,6 @@
 [gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://scripts/fishing/fishing_scene.gd" id="1_fish"]
+[ext_resource type="Script" path="res://scripts/world/world_scene.gd" id="1_world"]
 
 [node name="Main" type="Node2D"]
-script = ExtResource("1_fish")
+script = ExtResource("1_world")

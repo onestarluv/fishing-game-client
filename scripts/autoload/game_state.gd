@@ -4,6 +4,7 @@ extends Node
 ## 잔액·인벤토리·낚싯대 단계는 서버가 원본이고, 여기 값은 응답으로 갱신하는 캐시다.
 ## 백엔드에 조회 API 가 생기면 sync_from_backend() 에서 그 응답으로 덮어쓴다.
 ## 도감(dex)은 백엔드에 없는 기능이라 지금은 클라이언트에만 저장한다 (user://save.json).
+## 물고기를 처음 잡으면 "등록 대기"가 되고, 마을 도감 관리인에게 가져가야 도감에 등록된다.
 
 signal changed
 
@@ -13,7 +14,7 @@ const ROD_TARGET := "rod"
 var balance: int = 0
 var inventory: Dictionary = {}     # fishId -> int
 var rod_level: int = 0
-var dex: Dictionary = {}           # fishId -> {"count": int, "first_caught": int(unix 초)}
+var dex: Dictionary = {}           # fishId -> {"count": int, "first_caught": int(unix 초), "registered": bool}
 var persist: bool = true
 
 
@@ -60,7 +61,7 @@ func apply_fish(res: BackendResult) -> Dictionary:
 		return {}
 	inventory[fish_id] = int(inventory.get(fish_id, 0)) + qty
 	var first := not dex.has(fish_id)
-	var entry: Dictionary = dex.get(fish_id, {"count": 0, "first_caught": int(Time.get_unix_time_from_system())})
+	var entry: Dictionary = dex.get(fish_id, {"count": 0, "first_caught": int(Time.get_unix_time_from_system()), "registered": false})
 	entry["count"] = int(entry["count"]) + qty
 	dex[fish_id] = entry
 	_after_write()
@@ -98,12 +99,43 @@ func count_of(fish_id: String) -> int:
 	return int(inventory.get(fish_id, 0))
 
 
-func is_discovered(fish_id: String) -> bool:
+## 한 번이라도 잡아 본 물고기
+func is_caught(fish_id: String) -> bool:
 	return dex.has(fish_id)
 
 
+## 도감에 등록된 물고기
+func is_discovered(fish_id: String) -> bool:
+	return dex.has(fish_id) and bool(dex[fish_id].get("registered", false))
+
+
 func discovered_count() -> int:
-	return dex.size()
+	var n := 0
+	for id in dex:
+		if bool(dex[id].get("registered", false)):
+			n += 1
+	return n
+
+
+## 잡았지만 아직 도감 관리인에게 보여 주지 않은 물고기 (도감 순서)
+func pending_registration() -> Array[String]:
+	var out: Array[String] = []
+	for f in FishDB.fish_list:
+		if dex.has(f.id) and not bool(dex[f.id].get("registered", false)):
+			out.append(f.id)
+	return out
+
+
+## 등록 대기 중인 물고기를 모두 도감에 올린다. 반환: 새로 등록한 fishId 목록.
+## (백엔드에 도감 API 가 생기면 여기서 요청을 보내고 응답으로 확정한다 — README 참고)
+func register_pending() -> Array[String]:
+	var ids := pending_registration()
+	for id in ids:
+		dex[id]["registered"] = true
+	if not ids.is_empty():
+		_save()
+		changed.emit()
+	return ids
 
 
 # --- 낚싯대 단계가 미니게임에 주는 효과 (클라이언트 쪽 임시 값) ---
@@ -141,7 +173,7 @@ func _save() -> void:
 	for id in inventory:
 		inv[id] = str(inventory[id])
 	f.store_string(JSON.stringify({
-		"version": 1,
+		"version": 2,
 		"cache": {"balance": str(balance), "inventory": inv, "upgrades": {ROD_TARGET: str(rod_level)}},
 		"dex": dex,
 	}, "\t"))
@@ -157,7 +189,9 @@ func _load() -> void:
 		for id in d["dex"]:
 			var e: Variant = d["dex"][id]
 			if typeof(e) == TYPE_DICTIONARY and FishDB.has_fish(id):
-				dex[id] = {"count": int(e.get("count", 0)), "first_caught": int(e.get("first_caught", 0))}
+				# 버전 1 저장에는 registered 가 없다 → 이미 도감에 있던 것으로 본다
+				dex[id] = {"count": int(e.get("count", 0)), "first_caught": int(e.get("first_caught", 0)),
+					"registered": bool(e.get("registered", true))}
 	if typeof(d.get("cache")) == TYPE_DICTIONARY:
 		apply_profile(d["cache"])
 
