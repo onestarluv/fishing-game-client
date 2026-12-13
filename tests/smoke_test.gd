@@ -11,8 +11,13 @@ var _fails := 0
 
 
 func _ready() -> void:
-	# 사용자 저장 파일을 건드리지 않도록 목업을 새 메모리 상태로 바꾼다
+	# 사용자 저장 파일을 건드리지 않도록 저장을 끄고, 오프라인 개발 계정으로 로그인한 뒤 목업을 새 메모리 상태로 바꾼다
 	Backend.mode = Backend.Mode.OFFLINE
+	for node in [Auth, Account, Backend, GameState]:
+		node.persist = false
+	Auth.setup()
+	Auth.dev_sign_in("smoke@local.test")
+	Account.begin(Auth.sub, Auth.email, true)
 	Backend.mock = MockBackend.new(0)
 	Backend.mock_latency_sec = 0.0
 	GameState.persist = false
@@ -137,6 +142,8 @@ func _test_world_map() -> void:
 	var w := WorldMap.new()
 	_check(w.load_map("harbor"), "harbor 맵 로드 (%dx%d)" % [w.width, w.height])
 	_check(w.is_walkable_px(w.spawn_px), "시작 위치에 설 수 있음")
+	for x in [31, 42]:
+		_check(not w.is_walkable_cell(Vector2i(x, 16)) and w.is_walkable_cell(Vector2i(x, 17)), "상점 벽과 문 앞의 충돌 경계 (%d열)" % x)
 	_check(w.fishing_dir_at(w.spawn_px) < 0, "마을 광장에서는 낚시 불가")
 	_check(w.fishing_spots.size() > 50, "낚시 가능한 자리 여러 곳 (%d)" % w.fishing_spots.size())
 	var zones := {}
@@ -215,17 +222,11 @@ func _test_settings(scene: Node) -> void:
 	var effects := AudioServer.get_bus_index("Effects")
 	_tap(KEY_ESCAPE)
 	await get_tree().process_frame
-	_check(settings.visible and scene._ui_open(), "Esc로 설정 열기")
-	settings._nickname.text = "  구름낚시  "
-	settings._apply_name()
-	_check(scene._local.display_name == "구름낚시" and Lobby.display_name_of(Lobby.local_id) == "구름낚시", "설정에서 닉네임 변경 즉시 반영")
-	settings._nickname.text = "12345678901"
-	settings._apply_name()
-	_check(Lobby.player_name == "구름낚시", "너무 긴 닉네임 거부")
+	_check(settings.is_open() and scene._ui_open(), "Esc로 설정 열기")
 	settings._sliders.master.grab_focus()
-	_check(settings.size == Vector2(640, 360), "설정이 게임 화면 전체의 클릭 차단")
+	_check(settings.size == get_viewport().get_visible_rect().size and settings.mouse_filter == Control.MOUSE_FILTER_STOP, "설정이 게임 화면 전체의 클릭 차단")
 	_tap(KEY_B)
-	_check(not scene._collection.visible, "설정 중 도감 단축키 차단")
+	_check(not scene._collection.is_open(), "설정 중 도감 단축키 차단")
 	settings._sliders.master.value = 75
 	settings._sliders.music.value = 0
 	settings._sliders.effects.value = 40
@@ -238,9 +239,9 @@ func _test_settings(scene: Node) -> void:
 	settings._mute.button_pressed = false
 	_check(not AudioServer.is_bus_mute(master) and is_equal_approx(AudioServer.get_bus_volume_linear(master), 0.75), "음소거 해제 후 볼륨 유지")
 	_tap(KEY_ESCAPE)
-	_check(not settings.visible and not scene._ui_open(), "Esc로 설정 닫기")
+	_check(not settings.is_open() and not scene._ui_open(), "Esc로 설정 닫기")
 	_tap(KEY_ESCAPE)
-	_check(settings.visible and settings._sliders.effects.value == 40, "설정 다시 열기")
+	_check(settings.is_open() and settings._sliders.effects.value == 40, "설정 다시 열기")
 	settings._reset()
 	_check(Sfx.levels == Sfx.DEFAULTS and not Sfx.muted and not AudioServer.is_bus_mute(music), "소리 기본값 복원")
 	var config := ConfigFile.new()
@@ -270,16 +271,25 @@ func _test_world_session() -> void:
 	Lobby.player_moved.connect(func(id: String, _p: Vector2, _d: int, _m: bool):
 		if id != Lobby.local_id:
 			feed["other_moves"] += 1)
-	Lobby.has_nickname = false
+	_check(not Account.has_profile(), "새 계정은 프로필이 없음")
 	add_child(scene)
-	_check(scene._settings.visible and Lobby.transport() == null, "첫 입장 전에 닉네임 입력")
-	scene._settings._nickname.text = "   "
-	scene._settings._apply_name()
-	_check(not Lobby.has_nickname and Lobby.transport() == null, "빈 이름으로 입장하지 않음")
-	scene._settings._nickname.text = "바다솔"
-	scene._settings._apply_name()
+	var ch: CharacterPanel = scene._character
+	_check(ch.is_open() and ch.create_mode and not ch.closable and Lobby.transport() == null, "첫 입장 전에 캐릭터 만들기")
+	_check(not scene._hud_root.visible, "캐릭터를 만드는 동안 HUD 숨김")
+	_tap(KEY_ESCAPE)
+	_check(ch.is_open(), "첫 캐릭터 만들기는 Esc 로 닫히지 않음")
+	ch._name_edit.text = "   "
+	ch._submit()
+	_check(not Account.has_profile() and Lobby.transport() == null, "빈 이름으로 입장하지 않음")
+	ch._name_edit.text = "가나다라마바사아자차카타파하가나다"   # 17자
+	_check(not ch._validate() and ch._submit_button.disabled, "17자 닉네임 거부")
+	ch._name_edit.text = "바다솔"
+	ch._select(5, false)
+	ch._submit()
 	await _wait_until(func(): return scene._local != null, 5.0)
-	_check(Lobby.has_nickname and scene._local.display_name == "바다솔", "첫 닉네임으로 입장")
+	_check(Account.has_profile() and Account.nickname() == "바다솔" and Account.look() == 5, "프로필 저장 (닉네임·외형)")
+	_check(scene._local.display_name == "바다솔" and scene._local.look == 5, "고른 이름·외형으로 입장")
+	_check(Lobby.players[Lobby.local_id]["look"] == 5, "외형이 join 으로 서버(목업)에 전달됨")
 	_check(Lobby.players.size() == 5 and Lobby.local_id != "", "접속: 나 + 봇 4명 (%d명)" % Lobby.players.size())
 	_check(scene._avatars.size() == Lobby.players.size(), "플레이어마다 아바타 하나")
 	_check(scene._npcs.size() == 4, "NPC 4명 배치")
@@ -347,10 +357,10 @@ func _test_world_session() -> void:
 	_check(not pending.is_empty(), "잡은 물고기가 등록 대기 중 (%d종)" % pending.size())
 	await scene.npc_action(scene.npc_by_role("curator"))
 	_check(GameState.pending_registration().is_empty() and GameState.is_discovered(pending[0]), "도감 관리인에게 등록")
-	_check(scene._collection.visible and scene._collection._tabs.current_tab == 1, "등록 후 도감 화면")
+	_check(scene._collection.is_open() and scene._collection._tabs.current_tab == 1, "등록 후 도감 화면")
 	scene._collection.close()
 	await scene.npc_action(scene.npc_by_role("merchant"))
-	_check(scene._collection.visible and scene._collection._can_sell, "상인과 대화하면 판매 가능한 가방")
+	_check(scene._collection.is_open() and scene._collection._can_sell, "상인과 대화하면 판매 가능한 가방")
 	var fid := ""
 	for id in GameState.inventory:
 		fid = id
@@ -363,6 +373,68 @@ func _test_world_session() -> void:
 	scene._collection.close()
 	await scene.npc_action(scene.npc_by_role("keeper"))
 	_check(not scene._dialogue.visible, "등대지기 대화가 끝남")
+
+	# 상인 → 오늘의 시세
+	scene._dialogue.auto_choice = 1
+	await scene.npc_action(scene.npc_by_role("merchant"))
+	scene._dialogue.auto_choice = 0
+	_check(scene._market.is_open(), "상인 대화에서 시세표 열기")
+	scene._market.close_window()
+
+	# 시세(market): 목업이 보낸 시세가 판매 기대값에 쓰인다
+	var mock_p: MockPresence = Lobby.transport()
+	mock_p.push_market()
+	await get_tree().process_frame
+	_check(Market.live and Market.update_count >= 1, "시세 메시지 수신")
+	var some: FishData = FishDB.fish_list[1]
+	_check(Market.price_of(some.id) == Market.prices[some.id] and Market.expected_total(some.id, 3) == Market.price_of(some.id) * 3, "판매 기대값 = 시세 × 수량")
+
+	# HUD 단축키: P 시세 · R 랭킹 (창이 열려 있으면 다른 단축키 차단)
+	_tap(KEY_P)
+	_check(scene._market.is_open() and scene._ui_open(), "P 로 시세표 열기")
+	_tap(KEY_R)
+	_check(not scene._ranking.is_open(), "시세표가 열린 동안 랭킹 단축키 차단")
+	_tap(KEY_ESCAPE)
+	_check(not scene._market.is_open(), "Esc 로 시세표 닫기")
+	_tap(KEY_R)
+	_check(scene._ranking.is_open(), "R 로 랭킹 열기")
+	await _wait_until(func(): return not scene._ranking.last_result.is_empty(), 3.0)
+	_check(str(scene._ranking.last_result.get("status", "")) == "ok", "랭킹 불러오기")
+	_tap(KEY_R)
+	_check(not scene._ranking.is_open(), "R 로 랭킹 닫기")
+
+	# 희귀어 전체 알림 → 배너
+	# 봇이 희귀어를 낚아 이미 배너가 떠 있을 수 있으므로 "보여 줌 + 대기" 합으로 센다
+	var banner: RareBanner = scene._banner
+	var banner_before: int = banner.shown_count + banner.queue.size()
+	Lobby.receive({"type": "rare_catch", "name": "등대지기", "fishId": "golden_carp"})
+	Lobby.receive({"type": "rare_catch", "name": "등대지기", "fishId": "golden_carp"})   # 중복
+	await get_tree().process_frame
+	_check(banner.showing and banner.shown_count + banner.queue.size() == banner_before + 1, "희귀어 알림 배너 (중복은 한 번)")
+
+	# 캐릭터 변경 → 같은 방에 다시 join → 내 아바타 갱신
+	scene._settings.open()
+	scene._settings.character_requested.emit()
+	await get_tree().process_frame
+	_check(ch.is_open() and not ch.create_mode, "설정에서 캐릭터 변경 열기")
+	scene._settings.close()
+	ch._name_edit.text = "구름낚시"
+	ch._select(2, false)
+	ch._submit()
+	await _wait_until(func(): return scene._local != null and scene._local.display_name == "구름낚시", 3.0)
+	_check(scene._local != null and scene._local.display_name == "구름낚시" and scene._local.look == 2, "닉네임·외형 변경이 내 캐릭터에 반영")
+	_check(Lobby.display_name_of(Lobby.local_id) == "구름낚시", "변경한 닉네임이 방 목록에도 반영")
+	_check(scene._avatars.size() == Lobby.players.size(), "다시 join 해도 캐릭터가 겹치지 않음")
+
+	# 로그아웃 요청 신호 (App 이 받는다): 두 번 눌러야 나감
+	var logout := {"n": 0}
+	scene.logout_requested.connect(func(): logout["n"] += 1)
+	scene._settings.open()
+	scene._settings._on_logout()
+	_check(logout["n"] == 0, "로그아웃은 한 번 더 눌러야 확인")
+	scene._settings._on_logout()
+	_check(logout["n"] == 1, "로그아웃 확인 후 요청")
+	scene._settings.close()
 
 	scene.queue_free()
 	await get_tree().process_frame

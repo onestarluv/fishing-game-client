@@ -11,7 +11,8 @@ signal closed(choice: int)
 
 const CHARS_PER_SEC := 45.0
 
-var auto: bool = false                 # 테스트: 저절로 넘기고 첫 선택지를 고른다
+var auto: bool = false                 # 테스트: 저절로 넘기고 auto_choice 번째 선택지를 고른다
+var auto_choice: int = 0
 
 var _panel: PanelContainer
 var _name: Label
@@ -157,6 +158,8 @@ func _process(delta: float) -> void:
 		if _auto_t > 0.1:
 			_text.visible_characters = -1
 			_auto_t = 0.0
+			if _waiting_choice:
+				_selected = clampi(auto_choice, 0, _choices.size() - 1)
 			_advance_signal(0)
 
 

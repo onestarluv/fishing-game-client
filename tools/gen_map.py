@@ -121,7 +121,7 @@ def prop(preset: str, x: int, y: int) -> None:
 
 # 마을 건물
 prop("dex_hall", 5, 2)
-prop("market", 28, 7)
+prop("market", 28, 8)
 prop("rod_shop", 40, 9)
 prop("house_a", 50, 3)
 prop("house_b", 63, 2)

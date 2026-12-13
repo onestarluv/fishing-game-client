@@ -2,7 +2,9 @@ class_name MockPresence
 extends Node
 ## 오프라인 프레즌스 서버 흉내. 봇 플레이어들이 같은 맵을 걸어 다니며 바닷가에서 낚시하고,
 ## 가끔 마을에 들렀다 오고, 가끔 들어오고 나간다.
-## 실제 서버처럼 내 낚시 보상이 커밋되면(Backend.fish 성공) 방 전체에 catch 를 알린다.
+## 실제 서버처럼 내 낚시 보상이 커밋되면(Backend.fish 성공) 방 전체에 catch 를 알리고,
+## 희귀어(starlight_koi·golden_carp)면 rare_catch 를, 1분마다(설정) 목업 시세로 market 을 보낸다.
+## 온라인 모드에서는 쓰지 않는다(봇이 나타나지 않는다).
 
 const ADJECTIVES := ["졸린", "새벽", "느긋한", "재빠른", "운좋은", "조용한", "배고픈", "꼼꼼한", "수상한", "용감한"]
 const NOUNS := ["강태공", "낚시꾼", "갈매기", "선장", "어부", "찌", "뜰채", "미끼", "릴", "구명조끼"]
@@ -11,6 +13,10 @@ const MOVE_SEND_SEC := 0.15
 
 var bot_count: int = 7
 var world: WorldMap = null
+var market_interval_sec: float = 60.0
+var first_market_sec: float = 8.0
+var _market_t: float = 0.0
+var _local_name: String = ""
 var _lobby: Node
 var _local_id: String = ""
 var _local_pos: Vector2 = Vector2.ZERO
@@ -24,6 +30,7 @@ var rng := RandomNumberGenerator.new()
 
 func open(lobby: Node) -> void:
 	_lobby = lobby
+	_market_t = first_market_sec
 	rng.randomize()
 	for i in bot_count:
 		_spawn_bot()
@@ -38,9 +45,14 @@ func close() -> void:
 func send(msg: Dictionary) -> void:
 	match str(msg.get("type", "")):
 		"join":
-			_local_id = "p-%06x" % (rng.randi() & 0xffffff)
+			# 서버처럼: 같은 연결의 재입장은 같은 ID 로 이름·외형만 바꾸고 위치는 시작점으로 되돌린다
+			if _local_id == "":
+				_local_id = "p-%06x" % (rng.randi() & 0xffffff)
 			_local_pos = world.spawn_px if world != null else Vector2(320, 180)
-			var you := {"id": _local_id, "name": str(msg.get("name", "나")), "look": int(msg.get("look", 0)),
+			_local_name = str(msg.get("name", "")).substr(0, Nickname.MAX_LEN)
+			if _local_name == "":
+				_local_name = "낚시꾼" + _local_id.right(4)
+			var you := {"id": _local_id, "name": _local_name, "look": clampi(int(msg.get("look", 0)), 0, 7),
 				"x": _local_pos.x, "y": _local_pos.y, "dir": 3, "state": "idle"}
 			var others := []
 			for id in _bots:
@@ -74,7 +86,16 @@ func _deliver(msg: Dictionary) -> void:
 
 func _on_backend_finished(res: BackendResult) -> void:
 	if res.operation == "fish" and res.ok and _local_id != "":
-		_deliver({"type": "catch", "id": _local_id, "fishId": res.get_str("fishId")})
+		var fish_id := res.get_str("fishId")
+		_deliver({"type": "catch", "id": _local_id, "fishId": fish_id})
+		if GameState.is_rare(fish_id):
+			_deliver({"type": "rare_catch", "name": _local_name, "fishId": fish_id})
+
+
+## 테스트용: 지금 바로 시세를 한 번 갱신해 보낸다
+func push_market() -> void:
+	if Backend.mock != null:
+		_deliver({"type": "market", "prices": Backend.mock.tick_market()})
 
 
 # --- 봇 -------------------------------------------------------------------
@@ -133,6 +154,11 @@ func _release_spot(b: Dictionary) -> void:
 func _process(delta: float) -> void:
 	if _local_id == "":
 		return
+	if market_interval_sec > 0.0:
+		_market_t -= delta
+		if _market_t <= 0.0:
+			_market_t = market_interval_sec
+			push_market()
 	for id in _bots.keys():
 		_update_bot(id, _bots[id], delta)
 	_join_leave_cd -= delta
@@ -280,6 +306,8 @@ func _advance_fishing(id: String, b: Dictionary) -> void:
 				var f := FishDB.draw_weighted(rng)
 				if f != null:
 					_deliver({"type": "catch", "id": id, "fishId": f.id})
+					if GameState.is_rare(f.id):
+						_deliver({"type": "rare_catch", "name": b["info"]["name"], "fishId": f.id})
 			else:
 				next = "idle"; wait = rng.randf_range(1.5, 4.0)
 		"caught":

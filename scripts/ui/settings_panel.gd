@@ -1,7 +1,9 @@
-extends Control
-## 첫 입장과 설정에서 같은 닉네임 입력란을 사용한다.
+extends PixelWindow
+## 설정 (Esc): 계정(캐릭터·닉네임 변경, 로그아웃) · 화면(전체화면) · 소리(전체·배경음·효과음, 음소거).
+## 소리 설정은 기기별로 user://audio.cfg 에 저장한다(Sfx).
 
-signal first_name_chosen
+signal character_requested
+signal logout_requested
 
 const CHANNELS := [
 	["master", "전체", "speaker"],
@@ -9,143 +11,101 @@ const CHANNELS := [
 	["effects", "효과음", "bell"],
 ]
 
-var _first_entry := false
-var _welcome: VBoxContainer
-var _header: HBoxContainer
-var _nickname: LineEdit
-var _name_button: Button
-var _name_note: Label
-var _audio: VBoxContainer
+var _who: Label
+var _account_note: Label
+var _logout: Button
+var _logout_armed: float = 0.0
+var _fullscreen: Button
 var _sliders := {}
 var _mute: Button
 
 
+func _init() -> void:
+	setup("설정", "gear", Vector2(330, 0))
+
+
 func _ready() -> void:
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	hide()
-	UiTheme.dim(self)
-	var center := CenterContainer.new()
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size.x = 306
-	panel.add_theme_stylebox_override("panel", UiTheme.frame(UiTheme.SEA, 15, 12))
-	center.add_child(panel)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 9)
-	panel.add_child(column)
+	# 계정
+	var account := HBoxContainer.new()
+	account.add_theme_constant_override("separation", 6)
+	body.add_child(account)
+	var face := PanelContainer.new()
+	face.add_theme_stylebox_override("panel", UiTheme.frame(UiTheme.DEEP, 2, 2))
+	account.add_child(face)
+	var portrait := AvatarPreview.new()
+	portrait.name = "Portrait"
+	portrait.portrait = true
+	portrait.animate = false
+	portrait.custom_minimum_size = Vector2(32, 34)
+	face.add_child(portrait)
+	var who_col := VBoxContainer.new()
+	who_col.add_theme_constant_override("separation", 0)
+	who_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	account.add_child(who_col)
+	_who = UiTheme.label("", UiTheme.PAPER)
+	_who.clip_text = true
+	who_col.add_child(_who)
+	_account_note = UiTheme.label("", UiTheme.MUTED)
+	_account_note.clip_text = true
+	who_col.add_child(_account_note)
+	var account_buttons := HBoxContainer.new()
+	account_buttons.add_theme_constant_override("separation", 5)
+	body.add_child(account_buttons)
+	var change := UiTheme.icon_button("캐릭터·닉네임 변경", "user")
+	change.pressed.connect(func():
+		close()
+		character_requested.emit())
+	account_buttons.add_child(change)
+	account_buttons.add_spacer(false)
+	_logout = UiTheme.icon_button("로그아웃", "logout")
+	_logout.pressed.connect(_on_logout)
+	account_buttons.add_child(_logout)
 
-	_welcome = VBoxContainer.new()
-	column.add_child(_welcome)
-	var fish := TextureRect.new()
-	fish.texture = UiTheme.Icons.get_icon("reel_fish")
-	fish.custom_minimum_size = Vector2(32, 32)
-	fish.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_welcome.add_child(fish)
-	var port := Label.new()
-	port.text = "물빛 항구"
-	port.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	port.add_theme_font_size_override("font_size", 20)
-	port.add_theme_color_override("font_color", UiTheme.GOLD)
-	_welcome.add_child(port)
-	var intro := Label.new()
-	intro.text = "항구에서 사용할 닉네임을 정해 주세요."
-	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_welcome.add_child(intro)
+	body.add_child(HSeparator.new())
+	var screen := HBoxContainer.new()
+	screen.add_theme_constant_override("separation", 6)
+	body.add_child(screen)
+	screen.add_child(UiTheme.label("화면", UiTheme.MUTED))
+	screen.add_spacer(false)
+	_fullscreen = UiTheme.icon_button("", "fullscreen", "전체화면 [F11]")
+	_fullscreen.pressed.connect(func():
+		toggle_fullscreen()
+		_sync_fullscreen())
+	screen.add_child(_fullscreen)
 
-	_header = HBoxContainer.new()
-	column.add_child(_header)
-	var title := Label.new()
-	title.text = "설정"
-	title.add_theme_font_size_override("font_size", 16)
-	title.add_theme_color_override("font_color", UiTheme.GOLD)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_header.add_child(title)
-	var close_button := Button.new()
-	close_button.text = "닫기  Esc"
-	close_button.pressed.connect(close)
-	_header.add_child(close_button)
-
-	_build_name_form(column)
-	_audio = VBoxContainer.new()
-	_audio.add_theme_constant_override("separation", 8)
-	column.add_child(_audio)
-	_audio.add_child(HSeparator.new())
+	body.add_child(HSeparator.new())
+	var audio := VBoxContainer.new()
+	audio.add_theme_constant_override("separation", 6)
+	body.add_child(audio)
 	for spec in CHANNELS:
-		_add_row(_audio, spec[0], spec[1], spec[2])
-	_audio.add_child(HSeparator.new())
-
+		_add_row(audio, spec[0], spec[1], spec[2])
 	var footer := HBoxContainer.new()
-	_audio.add_child(footer)
+	audio.add_child(footer)
 	_mute = Button.new()
 	_mute.toggle_mode = true
 	_mute.toggled.connect(_toggle_mute)
 	footer.add_child(_mute)
 	footer.add_spacer(false)
 	var reset := Button.new()
-	reset.text = "소리 기본값 복원"
+	reset.text = "소리 기본값"
 	reset.pressed.connect(_reset)
 	footer.add_child(reset)
 
 
-func _build_name_form(column: VBoxContainer) -> void:
-	var form := VBoxContainer.new()
-	column.add_child(form)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 7)
-	form.add_child(row)
-	var label := Label.new()
-	label.text = "닉네임"
-	row.add_child(label)
-	_nickname = LineEdit.new()
-	_nickname.accessibility_name = "닉네임"
-	_nickname.placeholder_text = "1~%d자" % Lobby.NAME_LIMIT
-	_nickname.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_nickname.add_theme_stylebox_override("normal", UiTheme.frame(UiTheme.DEEP, 7, 5))
-	_nickname.add_theme_color_override("font_color", UiTheme.PAPER)
-	_nickname.add_theme_color_override("caret_color", UiTheme.GOLD)
-	_nickname.text_submitted.connect(func(_value: String): _apply_name())
-	_nickname.text_changed.connect(func(_value: String): _name_note.text = _name_help())
-	row.add_child(_nickname)
-	_name_button = Button.new()
-	_name_button.add_theme_stylebox_override("normal", UiTheme.frame(UiTheme.GOLD))
-	_name_button.pressed.connect(_apply_name)
-	row.add_child(_name_button)
-	_name_note = Label.new()
-	_name_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name_note.add_theme_color_override("font_color", UiTheme.MUTED)
-	form.add_child(_name_note)
+## 브라우저에서는 사용자 입력(클릭·키) 처리 중에만 전체화면이 허용된다
+static func toggle_fullscreen() -> void:
+	var full := DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 
-func _name_help() -> String:
-	if _first_entry:
-		return "입장한 뒤에도 설정에서 변경할 수 있어요."
-	return "닉네임은 이 기기에 저장됩니다." if Backend.is_offline() else "온라인에서는 다음 입장부터 적용됩니다."
-
-
-func _apply_name() -> void:
-	if not Lobby.valid_nickname(_nickname.text):
-		_name_note.text = "닉네임을 1~%d자로 입력해 주세요." % Lobby.NAME_LIMIT
-		_nickname.grab_focus()
-		Sfx.play("wrong")
-		return
-	var saved := Lobby.set_nickname(_nickname.text)
-	_nickname.text = Lobby.player_name
-	_nickname.release_focus()
-	Sfx.play("click")
-	if _first_entry:
-		hide()
-		_first_entry = false
-		first_name_chosen.emit()
-	else:
-		_name_note.text = "닉네임을 변경했어요." if Backend.is_offline() else "다음 입장에 사용할 이름을 저장했어요."
-	if not saved:
-		_name_note.text = "저장할 수 없어 이번 실행에만 적용됩니다."
+func _sync_fullscreen() -> void:
+	var full := DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+	_fullscreen.text = "창 모드로" if full else "전체화면"
 
 
 func _add_row(column: VBoxContainer, channel: String, caption: String, icon: String) -> void:
 	var row := HBoxContainer.new()
-	row.custom_minimum_size.y = 22
+	row.custom_minimum_size.y = 20
 	row.add_theme_constant_override("separation", 6)
 	column.add_child(row)
 	var symbol := TextureRect.new()
@@ -179,37 +139,56 @@ func _add_row(column: VBoxContainer, channel: String, caption: String, icon: Str
 	readout.text = "%d%%" % Sfx.levels[channel]
 
 
-func open(first_entry := false) -> void:
-	_first_entry = first_entry
-	_welcome.visible = first_entry
-	_header.visible = not first_entry
-	_audio.visible = not first_entry
-	_nickname.text = Lobby.player_name
-	_name_button.text = "입장하기" if first_entry else "변경"
-	_name_note.text = _name_help()
+func open() -> void:
+	_who.text = "%s  ·  %s" % [Account.nickname(), PlayerAvatar.look_name(Account.look())]
+	var mode := "오프라인 테스트 계정" if Backend.is_offline() else "온라인"
+	_account_note.text = "%s  %s" % [mode, _mask(Account.email)]
+	var portrait: AvatarPreview = body.find_child("Portrait", true, false)
+	portrait.look = Account.look()
+	_logout_armed = 0.0
+	_logout.text = "로그아웃"
+	for channel in _sliders:
+		_sliders[channel].set_value_no_signal(Sfx.levels[channel])
 	_mute.set_pressed_no_signal(Sfx.muted)
 	_update_mute_label()
-	show()
-	if first_entry:
-		_nickname.grab_focus()
-		_nickname.select_all()
-	else:
-		_sliders.master.grab_focus()
-		Sfx.play("open")
+	_sync_fullscreen()
+	open_window()
+	_sliders.master.grab_focus()
 
 
 func close() -> void:
-	if _first_entry:
+	close_window()
+
+
+func close_window() -> void:
+	if not is_open():
 		return
-	hide()
+	super.close_window()
 	Sfx.flush_settings()
-	Sfx.play("close")
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if visible and event.is_action_pressed("ui_cancel"):
-		close()
-		get_viewport().set_input_as_handled()
+static func _mask(email: String) -> String:
+	var at := email.find("@")
+	if at <= 1:
+		return email
+	return email.substr(0, 2) + "***" + email.substr(at)
+
+
+func _on_logout() -> void:
+	if _logout_armed <= 0.0:
+		_logout_armed = 3.0
+		_logout.text = "한 번 더 누르면 로그아웃"
+		Sfx.play("click")
+		return
+	close()
+	logout_requested.emit()
+
+
+func _process(delta: float) -> void:
+	if _logout_armed > 0.0:
+		_logout_armed -= delta
+		if _logout_armed <= 0.0:
+			_logout.text = "로그아웃"
 
 
 func _toggle_mute(enabled: bool) -> void:

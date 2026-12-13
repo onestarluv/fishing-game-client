@@ -27,11 +27,42 @@ var fail_next: int = 0               # 다음 N번의 성공 응답을 commit_ou
 var save_path: String = ""           # 비우면 저장하지 않는다
 var rng := RandomNumberGenerator.new()
 var _results: Dictionary = {}        # "op#key" -> {"fingerprint": String, "data": Dictionary}
+## 시세 (서버 B 의 MarketQuote 흉내): fishId -> 현재 단가. 판매는 이 값으로 계산한다.
+var market: Dictionary = {}
+var _sold_since_tick: Dictionary = {}  # fishId -> 지난 갱신 뒤 팔린 수
 
 
 func _init(starting_balance: int = 50) -> void:
 	balance = starting_balance
 	rng.randomize()
+	for f in FishDB.fish_list:
+		market[f.id] = f.base_price
+
+
+## 시세 갱신 한 번 (서버는 EventBridge 1분 주기). 서버 config/game.json 의 정책을 흉내 낸다:
+## 판매 1마리당 목표가가 기준가의 2% 내려가고, 현재가는 목표가 쪽으로 10%씩 회복, 기준가의 0.5~2배.
+## 목업에서는 움직임을 보여 주려고 작은 무작위 흔들림을 더한다. 반환: {fishId: "가격"(10진 문자열)}
+func tick_market() -> Dictionary:
+	var out := {}
+	for f in FishDB.fish_list:
+		var base: int = maxi(1, f.base_price)
+		var sold: int = int(_sold_since_tick.get(f.id, 0))
+		var target := float(base) * (1.0 - 0.02 * sold) + float(base) * rng.randf_range(-0.12, 0.14)
+		var price: float = float(market.get(f.id, base))
+		price += (target - price) * 0.35
+		var next := clampi(roundi(price), maxi(1, roundi(base * 0.5)), roundi(base * 2.0))
+		market[f.id] = next
+		out[f.id] = str(next)
+	_sold_since_tick.clear()
+	save()
+	return out
+
+
+func market_prices() -> Dictionary:
+	var out := {}
+	for id in market:
+		out[id] = str(market[id])
+	return out
 
 
 ## 요청 하나를 처리하고 응답 봉투(Dictionary)를 돌려준다.
@@ -127,7 +158,7 @@ func _sell(body: Dictionary) -> Dictionary:
 		return _err("resource_not_found")   # 보유 항목 없음
 	if inventory[fish_id] < qty:
 		return _err("insufficient_inventory")
-	var unit := f.base_price                 # 실제 서버는 시세(MarketQuote)에서 단가를 읽는다
+	var unit: int = int(market.get(fish_id, f.base_price))   # 서버처럼 현재 시세로 단가를 정한다
 	if unit > 0 and qty > MAX_STORAGE_INT / unit:
 		return _err("invalid_input")
 	var total: int = unit * qty
@@ -135,6 +166,7 @@ func _sell(body: Dictionary) -> Dictionary:
 		return _err("data_conflict")
 	inventory[fish_id] -= qty
 	balance += total
+	_sold_since_tick[fish_id] = int(_sold_since_tick.get(fish_id, 0)) + qty
 	return _ok({"fishId": fish_id, "quantity": str(qty), "unitPrice": str(unit), "totalAmount": str(total)})
 
 
@@ -201,7 +233,8 @@ func save() -> void:
 	var keys := _results.keys()
 	while keys.size() > 200:
 		_results.erase(keys.pop_front())
-	f.store_string(JSON.stringify({"balance": str(balance), "inventory": inv, "upgrades": upg, "results": _results}))
+	f.store_string(JSON.stringify({"balance": str(balance), "inventory": inv, "upgrades": upg, "results": _results,
+		"market": market_prices()}))
 
 
 func load_saved() -> void:
@@ -222,5 +255,11 @@ func load_saved() -> void:
 		var s: Variant = BackendResult.parse_decimal_int(d["upgrades"][t])
 		if s != null:
 			upgrades[t] = s
+	var saved_market: Variant = d.get("market", {})
+	if typeof(saved_market) == TYPE_DICTIONARY:
+		for id in saved_market:
+			var p: Variant = BackendResult.parse_decimal_int(saved_market[id])
+			if p != null and market.has(id):
+				market[id] = p
 	var res: Variant = d.get("results", {})
 	_results = res if typeof(res) == TYPE_DICTIONARY else {}

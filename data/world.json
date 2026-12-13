@@ -25,8 +25,8 @@
 
 	"presets": {
 		"dex_hall": {"file": "res://assets/thirdparty/limezu/world/country_house.png", "solid": [[1, 9, 17, 7]]},
-		"market": {"sheet": "shops", "px": [0, 528, 112, 176], "solid": [[0, 3, 7, 8]]},
-		"rod_shop": {"sheet": "shops", "px": [176, 400, 80, 144], "solid": [[0, 2, 5, 7]]},
+		"market": {"sheet": "shops", "px": [0, 544, 112, 144], "solid": [[0, 2, 7, 7]]},
+		"rod_shop": {"sheet": "shops", "px": [176, 400, 80, 128], "solid": [[0, 2, 5, 6]]},
 		"house_a": {"file": "res://assets/thirdparty/limezu/world/terraced_house_1.png", "solid": [[1, 7, 11, 8]]},
 		"house_b": {"file": "res://assets/thirdparty/limezu/world/terraced_house_3.png", "solid": [[1, 8, 11, 8]]},
 		"lighthouse": {"file": "res://assets/thirdparty/limezu/world/lighthouse.png", "solid": [[0, 10, 7, 6]], "lamp_px": [56, 92]},

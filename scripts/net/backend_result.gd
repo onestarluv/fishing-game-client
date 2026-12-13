@@ -32,6 +32,10 @@ const ERROR_TEXT := {
 	"timeout": "응답 시간이 초과되었습니다",
 	"invalid_response": "서버 응답 형식이 올바르지 않습니다",
 	"not_implemented": "백엔드에 아직 없는 기능입니다",
+	"not_configured": "서버 주소(config/deploy.cfg)가 설정되지 않았습니다",
+	"forbidden": "요청이 거부되었습니다",
+	"busy": "이전 요청을 처리하는 중입니다",
+	"pending_unresolved": "이전 요청의 결과를 확인하는 중입니다. 잠시 뒤 다시 시도하세요",
 }
 
 const _INT64_MAX_STR := "9223372036854775807"
@@ -45,6 +49,8 @@ var request_id: String = ""
 var retry: String = ""
 var http_status: int = 0
 var attempts: int = 1
+## 이전에 결과를 몰랐던 요청을 같은 키로 다시 보내 회수한 결과인지
+var recovered: bool = false
 
 
 static func failure(code: String, op: String = "", key: String = "") -> BackendResult:
@@ -81,6 +87,11 @@ static func from_envelope(env: Variant, op: String = "", key: String = "") -> Ba
 
 func should_retry_same_key() -> bool:
 	return not ok and (error_code in RETRY_SAME_KEY_CODES or retry == "same_idempotency_key")
+
+
+## 처리됐는지 알 수 없는 실패 (같은 키로 나중에 다시 확인해야 함)
+func is_uncertain() -> bool:
+	return not ok and error_code in ["commit_outcome_unknown", "committed_response_unavailable", "network_error", "timeout"]
 
 
 func error_text() -> String:

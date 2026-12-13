@@ -5,6 +5,8 @@ const COLORS := {
 	"#": Color("233343"), "w": Color("fff8dd"), "s": Color("cda773"),
 	"y": Color("ffcc57"), "o": Color("d58439"), "r": Color("ed6551"),
 	"b": Color("5094b0"), "t": Color("73d3bc"), "d": Color("306576"),
+	"g": Color("e4ecf0"), "G": Color("8fa3ad"), "c": Color("e89c5c"), "C": Color("9a5530"),
+	"k": Color("4fb36a"), "K": Color("2f7a48"),
 }
 
 const PATTERNS := {
@@ -54,6 +56,59 @@ const PATTERNS := {
 		" #wyyyyyyo#", " #wyyyyyyo#", " #yyyyyyyo#", " #yyyyyyoo#",
 		"#wwyyyyyyoo#", "############", "    #oo#", "     ##",
 	],
+	"chart": [
+		"          ###", "          #y#", "      ### #y#", "      #r# #y#",
+		"  ### #r# #y#", "  #t# #r# #y#", "  #t# #r# #y#", "  #t# #r# #y#",
+		"##############", "#wwwwwwwwwwww#", "##############",
+	],
+	"trophy": [
+		"   #######", "###wyyyyyo###", "#y#wyyyyyo#y#", "#y#yyyyyyo#y#",
+		" ##yyyyyyo##", "   #yyyyo#", "    #yyo#", "     #o#",
+		"     #y#", "    #yyo#", "  #########", "  #sssssss#", "  #########",
+	],
+	"medal": [
+		"  ##    ##", "  #r#  #b#", "   #r##b#", "    #rb#",
+		"   ######", "  #wyyyyo#", " #wwyyyyyo#", " #wyyyyyyo#",
+		" #yyyyyyoo#", " #yyyyyyoo#", " #oyyyyooo#", "  #ooooo#", "   ######",
+	],
+	"user": [
+		"    ####", "   #wsss#", "   #ssss#", "   #ssso#",
+		"    ####", "  ########", " #bbbbbbbb#", " #bttbbbbd#",
+		" #bbbbbbdd#", " ##########",
+	],
+	"logout": [
+		"#######", "#sssss#", "#s###s#    #", "#s# #s#    ##",
+		"#s# #s######y#", "#s#y#s#yyyyyyy#", "#s# #s######y#", "#s# #s#    ##",
+		"#s###s#    #", "#sssss#", "#######",
+	],
+	"close": [
+		"##    ##", "#w#  #w#", " #w##w#", "  #ww#",
+		"  #ww#", " #w##w#", "#w#  #w#", "##    ##",
+	],
+	"fullscreen": [
+		"####  ####", "#ww#  #ww#", "#w#    #w#", "##      ##",
+		"", "", "##      ##", "#w#    #w#", "#ww#  #ww#", "####  ####",
+	],
+	"mail": [
+		"############", "##wwwwwwww##", "#w#wwwwww#w#", "#ww#wwww#ww#",
+		"#www####www#", "#wwwwwwwwww#", "#ssssssssss#", "############",
+	],
+	"lock": [
+		"   ####", "  #wsss#", "  #s##s#", "  #s##s#",
+		" ########", " #yyyyyy#", " #yy##yo#", " #yy##oo#", " #yyyyoo#", " ########",
+	],
+	"left": [
+		"    ##", "   #w#", "  #ww#", " #wwy#", "#wwyy#",
+		" #wyy#", "  #wy#", "   #y#", "    ##",
+	],
+	"right": [
+		"##", "#w#", "#ww#", "#wwy#", "#wwyy#",
+		"#wwy#", "#wy#", "#y#", "##",
+	],
+	"star": [
+		"     ##", "    #yy#", "    #yy#", "#####yy#####", "#wwyyyyyyoo#",
+		" #wyyyyyyo#", "  #yyyyyo#", "  #yyoyyo#", " #yo# #yo#", " ##    ##",
+	],
 	"float": [
 		"      ##", "      ##", "    ######", "   #wrrrrr#",
 		"  #wwrrrrrr#", "  #wrrrrrrr#", "  #rrrrrrrr#", "  #wwwwwwww#",
@@ -62,11 +117,19 @@ const PATTERNS := {
 	],
 }
 
+## 메달 색: 1위 금 · 2위 은 · 3위 동 (같은 그림의 색만 바꾼다)
+const MEDAL_SWAP := [{}, {"y": "g", "o": "G", "w": "w"}, {"y": "c", "o": "C", "w": "s"}]
+
 static var _cache := {}
 
 
-static func get_icon(id: String) -> Texture2D:
-	if not _cache.has(id):
+static func medal(rank: int) -> Texture2D:
+	return get_icon("medal", MEDAL_SWAP[clampi(rank - 1, 0, 2)], "medal%d" % rank)
+
+
+static func get_icon(id: String, swap: Dictionary = {}, cache_key: String = "") -> Texture2D:
+	var key := cache_key if cache_key != "" else id
+	if not _cache.has(key):
 		var pixels := Image.create(16, 16, false, Image.FORMAT_RGBA8)
 		var rows: Array = PATTERNS[id]
 		var width := 0
@@ -77,6 +140,7 @@ static func get_icon(id: String) -> Texture2D:
 			for x in rows[y].length():
 				var color: String = rows[y][x]
 				if color != " ":
+					color = swap.get(color, color)
 					pixels.set_pixel(origin.x + x, origin.y + y, COLORS[color])
-		_cache[id] = ImageTexture.create_from_image(pixels)
-	return _cache[id]
+		_cache[key] = ImageTexture.create_from_image(pixels)
+	return _cache[key]

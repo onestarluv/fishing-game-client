@@ -9,6 +9,8 @@ build/
 assets/thirdparty/
 assets/audio/bgm/
 
-# 개인 설정 (서버 주소·토큰)
+# 개인·배포 설정 (서버 주소). 예시는 config/deploy.example.cfg
 config/backend.local.cfg
+config/*.local.cfg
+config/deploy.cfg
 font/

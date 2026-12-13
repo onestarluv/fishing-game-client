@@ -12,15 +12,19 @@ config_version=5
 
 config/name="낚시 온라인 (가제)"
 config/description="여러 플레이어가 한 선착장에서 함께 낚시하는 온라인 낚시 게임 클라이언트 기본 틀"
-run/main_scene="res://scenes/main.tscn"
+run/main_scene="res://scenes/app.tscn"
 config/features=PackedStringArray("4.7")
 
 [autoload]
 
 FishDB="*res://scripts/autoload/fish_db.gd"
+Account="*res://scripts/autoload/account.gd"
 Backend="*res://scripts/autoload/backend.gd"
+Auth="*res://scripts/autoload/auth.gd"
 GameState="*res://scripts/autoload/game_state.gd"
+Market="*res://scripts/autoload/market.gd"
 Lobby="*res://scripts/autoload/lobby.gd"
+Ranking="*res://scripts/autoload/ranking.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
 
 [display]
@@ -30,6 +34,7 @@ window/size/viewport_height=360
 window/size/window_width_override=1280
 window/size/window_height_override=720
 window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 
 [gui]
 

@@ -11,6 +11,7 @@ const FEET := Vector2(8, 31)
 var npc_id: String = ""
 var role: String = ""
 var display_name: String = ""
+var _label: Label
 var lines: Array = []
 var dir: int = 3
 var highlighted: bool = false:
@@ -57,6 +58,7 @@ func _ready() -> void:
 	add_child(_sprite)
 
 	var label := Label.new()
+	label.z_index = 2
 	label.text = display_name
 	label.add_theme_font_size_override("font_size", 12)
 	label.add_theme_color_override("font_color", Color(0.6, 1.0, 0.7))
@@ -65,6 +67,7 @@ func _ready() -> void:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.size = Vector2(120, 14)
 	label.position = Vector2(-60, -40)
+	_label = label
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(label)
 
@@ -101,3 +104,12 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2(-2, y + 10), Vector2(3, y + 10), Vector2(0, y + 13)]), Color(1, 1, 1, 0.95))
 		for i in 3:
 			draw_rect(Rect2(-5 + i * 4, y + 4, 2, 2), Color(0.2, 0.2, 0.25))
+
+
+## 이름표가 차지하는 맵 좌표 영역 (플레이어 이름표가 피해 간다)
+func name_rect() -> Rect2:
+	if _label == null:
+		return Rect2(position, Vector2.ZERO)
+	var font := _label.get_theme_font("font")
+	var w := font.get_string_size(display_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 6.0 if font != null else display_name.length() * 8.0
+	return Rect2(position + Vector2(-w * 0.5, _label.position.y), Vector2(w, 13))

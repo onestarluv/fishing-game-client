@@ -1,13 +1,18 @@
-# 낚시 온라인 (가제) — Godot 클라이언트 기본 틀
+# 낚시 온라인 (가제) — Godot 클라이언트
 
 여러 플레이어가 한 항구 맵을 돌아다니며 함께 낚시하는 **온라인 낚시 게임**의 Godot 4 클라이언트 기본 틀입니다.
 바닷가·선착장·등대 언덕에서 낚시하고, 마을로 돌아와 어시장에 팔고, 도감 관리인에게 새 물고기를 등록하고, 낚시점에서 낚싯대를 강화합니다.
 낚시 판정·보상은 팀 백엔드 [yohan-Park0713/fishing-game-backend](https://github.com/yohan-Park0713/fishing-game-backend)
 (Python·Lambda·DynamoDB)의 데이터 구조와 응답 형식에 맞췄습니다.
-서버가 없어도 **오프라인 목업 모드**로 돌아갑니다. 이때 가짜 플레이어(봇)가 맵을 걸어 다니며 함께 낚시하고 마을에 들릅니다.
+온라인에서는 서버·인프라 저장소 [xilver2918/fishing-game-server](https://github.com/xilver2918/fishing-game-server)의
+Cognito 로그인, HTTP API(`/fish` `/sell` `/upgrade`), 실시간 WebSocket(방·위치·상태·획득 알림·시세)에 붙습니다.
+서버가 없어도 **오프라인 목업 모드**로 모든 기능(회원가입·로그인·캐릭터·낚시·판매·강화·시세·랭킹·희귀어 알림)을 시험할 수 있습니다.
+이때 가짜 플레이어(봇)가 맵을 걸어 다니며 함께 낚시하고 마을에 들릅니다. 온라인에서는 봇을 만들지 않습니다.
+
+온라인 접속 설정·웹 배포·백엔드/서버에 요청할 것은 **[docs/online-setup.md](docs/online-setup.md)** 에 정리했습니다.
 
 - 엔진: Godot **4.7** (4.7.2-stable에서 확인)
-- 화면: 640×360 픽셀 아트, 창 1280×720(2배)
+- 화면: 640×360 픽셀 아트, 창 1280×720(2배). 창·브라우저 비율이 달라도 늘려 보여 준다(`stretch/aspect=expand`, HUD는 가장자리 고정)
 - 맵: 「물빛 항구」 100×64칸(16px 타일, 1600×1024px). 카메라가 내 캐릭터를 따라가고, 한 화면에 40×22칸이 보입니다
 
 ```text
@@ -34,10 +39,22 @@ bash tools/copy_assets.sh
 그다음 Godot 4.7에서 `project.godot`을 열고 F5를 누릅니다. 명령줄에서 실행하려면:
 
 ```bash
-"D:/Godot/Godot_v4.7.2-stable_win64.exe" --path .
+"D:/Godot/Godot_v4.7.2-stable_win64.exe" --path .                # config 기본값: 오프라인
+"D:/Godot/Godot_v4.7.2-stable_win64.exe" --path . -- --online    # config/deploy.cfg 값으로 온라인
 ```
 
 에셋 없이도 실행은 됩니다. 이때 캐릭터와 물고기는 도형으로 대신 그려지고, 소리가 나지 않으며, 기본 폰트가 쓰입니다.
+
+### 처음 실행하면
+
+1. **로그인 화면** — 저장된 로그인이 있으면 자동 로그인합니다(“로그인 유지”). 없으면 이메일·비밀번호로 로그인하거나 회원가입합니다.
+2. **회원가입** — 이메일, 닉네임, 비밀번호(8자 이상, 소문자·숫자 포함)를 넣으면 이메일로 6자리 인증번호가 갑니다.
+   인증번호를 넣으면 바로 로그인합니다. “다시 받기”는 30초에 한 번. 오프라인에서는 인증번호를 화면에 보여 줍니다.
+3. **캐릭터 만들기** — 처음 들어온 계정은 외형 8종 중 하나(◀ ▶ 또는 아래 작은 그림, 대기 애니메이션 미리보기)와 닉네임을 고릅니다.
+4. 항구에 입장합니다. 다음부터는 바로 입장합니다. 설정(Esc)에서 **캐릭터·닉네임 변경**, **로그아웃**(두 번 눌러 확인)을 할 수 있습니다.
+
+닉네임: 앞뒤 공백 제외 2~16자, 한글·영문·숫자와 `_ - .` 공백(한 칸씩). 숫자만, 같은 글자 반복은 안 됩니다.
+서버는 16자로 자르므로 클라이언트가 미리 막아 내가 보는 이름과 남이 보는 이름이 같습니다.
 
 | 키 | 동작 |
 |---|---|
@@ -47,10 +64,15 @@ bash tools/copy_assets.sh
 | Space (`!` 말풍선이 떴을 때) | 챔질 |
 | 미니게임 ① 릴 감기: Space 누르고 있기 | 초록 잡기 구간이 올라갑니다. 물고기를 구간 안에 두면 진행도가 찹니다 |
 | 미니게임 ② 방향키: ← ↑ → ↓ / WASD | 화면에 뜬 화살표를 순서대로 누릅니다. 틀리면 시간이 깎입니다 |
-| Tab / I · B · M | 가방 · 도감 보기 · 미니맵 켜고 끄기 (Tab이나 Esc로 닫기) |
-| Esc · 오른쪽 위 설정 | 닉네임 변경과 소리 설정. 대화나 가방에서는 Esc로 해당 창을 닫습니다. 낚시 중에는 낚시를 마치고 열 수 있습니다. |
+| Tab / I · B | 가방 · 도감 |
+| P | 시세표 (기준가·현재가·직전 대비 ▲▼·기준 대비 %, 마지막 갱신 시각) |
+| R | 랭킹 (물고기·희귀어·판매 수익·낚싯대·도감, 이 방 / 전체. 창 안에서 ←→ 쪽, Tab 종류) |
+| M | 미니맵 켜고 끄기 |
+| Esc | 설정 (계정·캐릭터 변경·로그아웃·전체화면·소리). 열린 창에서는 그 창을 닫습니다 |
+| F11 | 전체화면 (웹에서도 키·클릭 직후에 전환) |
 
-첫 접속 시 닉네임을 1~10자로 입력하고 입장합니다. 앞뒤 공백은 제외합니다. 다음부터는 기기에 저장된 이름(`user://nickname.cfg`)으로 바로 입장합니다. 설정에서 새 이름을 입력하고 **변경** 또는 Enter를 누르면 오프라인에서는 즉시 반영됩니다. 온라인에서는 다음 입장이나 재접속 때 새 이름을 보내며 실제 표시 이름은 서버가 정합니다.
+오른쪽 위 아이콘 버튼은 같은 기능입니다(이름과 단축키는 마우스를 올리면 보입니다). 왼쪽 위 `●` 는 실시간 연결 상태입니다
+(초록 접속됨 · 노랑 접속/재접속 중 · 빨강 끊김/로그인 만료 · 청록 오프라인 목업). 잔액 뒤 `*` 는 서버 조회 API가 없어 이 기기에서 계산한 값이라는 표시입니다.
 
 전체 음량, 배경음, 효과음을 각각 0~100%로 조절할 수 있습니다. 소리는 즉시 바뀌며 전체 음소거를 풀면 이전 음량으로 돌아옵니다. 기본값은 전체 100%, 배경음 32%, 효과음 100%입니다. 설정은 기기별로 `user://audio.cfg`에 자동 저장됩니다. `--no-save`로 실행하면 저장된 설정을 읽거나 덮어쓰지 않습니다.
 
@@ -58,7 +80,7 @@ bash tools/copy_assets.sh
 
 | NPC (마을) | 하는 일 |
 |---|---|
-| 어시장 상인 해순 | 가방의 물고기 팔기 (`Backend.sell`) |
+| 어시장 상인 해순 | 가방의 물고기 팔기 (`Backend.sell`), 오늘의 시세 보기. 판매 창은 현재 시세와 수량별 예상 금액을 보여 주고, 실제 금액은 서버 응답을 따릅니다(다르면 안내) |
 | 도감 관리인 윤 박사 (도감관 앞) | 잡아 온 새 물고기를 도감에 등록. 잡기만 하면 "등록 대기"이고, 여기서 등록해야 도감에 올라갑니다 |
 | 낚시점 사장 덕배 | 낚싯대 강화 (`Backend.upgrade`) |
 | 등대지기 할아버지 (등대 언덕) | 미니게임 요령 안내 |
@@ -70,43 +92,60 @@ bash tools/copy_assets.sh
 ```bash
 # 헤드리스 흐름 테스트 (실패 개수가 종료 코드)
 "D:/Godot/Godot_v4.7.2-stable_win64.exe" --headless --path . res://tests/smoke_test.tscn -- --no-save
-# 주요 화면 PNG 저장
+# 기능 테스트: 인증·계정·온라인 HTTP·실시간(로컬 WebSocket 서버)·시세·랭킹·알림
+"D:/Godot/Godot_v4.7.2-stable_win64.exe" --headless --path . res://tests/feature_test.tscn -- --no-save
+# 주요 화면 PNG 저장 (창이 뜬다)
 "D:/Godot/Godot_v4.7.2-stable_win64.exe" --path . res://tests/screenshot.tscn -- --no-save --out=shots
 ```
 
 `smoke_test`가 검사하는 항목:
 
-- 물고기 데이터 (ID 규칙, 확률 합, 가중치 추첨)
-- 10진 문자열 정수 파싱
-- 응답 봉투 검증
-- 목업 백엔드의 입력 검증·오류 코드·멱등성
-- 커밋 결과 불명 → 같은 키로 재시도 → 보상이 한 번만 지급되는지
-- 맵: 시작 위치, 충돌(바다·NPC·건물), 선착장, 낚시 가능 판정, 선착장·해변·등대 언덕의 낚시 자리, NPC 4명, 길찾기
-- 방향키 미니게임: 틀리면 시간 감소, 다 맞히면 성공, 시간 초과면 실패
-- 맵 장면: 접속(나 + 봇 4명), 내 위치가 서버로 전달되는지, 다른 플레이어 이동·상태 수신
-- 자동 낚시 두 번(릴 감기·방향키) → 가방 +2, 내 획득이 방 알림으로 돌아오는지
-- 걷기, 바다로 못 들어가는지
-- 도감 관리인에게 등록, 상인에게 판매, 그냥 연 가방에서는 못 파는지, 등대지기 대화
-- 퇴장
+- 물고기 데이터 (ID 규칙, 확률 합, 가중치 추첨), 10진 문자열 정수 파싱, 응답 봉투 검증
+- 목업 백엔드의 입력 검증·오류 코드·멱등성, 커밋 결과 불명 → 같은 키로 재시도 → 보상이 한 번만 지급되는지
+- 맵: 시작 위치, 충돌(바다·NPC·건물), 선착장, 낚시 가능 판정, 낚시 자리, NPC 4명, 길찾기
+- 방향키 미니게임
+- 맵 장면: 첫 입장 캐릭터 만들기(빈 이름·17자 거부, Esc로 닫히지 않음), 고른 이름·외형으로 입장, 접속(나 + 봇 4명)
+- 소리 설정, 자동 낚시 두 번 → 가방 +2, 걷기, 도감 등록, 판매, 대화
+- 시세 수신·판매 기대값, P/R 단축키와 창이 열렸을 때 단축키 차단, 랭킹, 희귀어 배너(중복 1번), 캐릭터 변경 → 다시 join, 로그아웃 확인, 퇴장
 
-`--no-save`를 붙이면 `user://`의 저장 파일을 건드리지 않습니다.
+`feature_test`가 검사하는 항목:
+
+- 닉네임 규칙
+- Cognito 흐름(MockCognito): 가입 검증, 인증번호 틀림·다시 받기·확인, 인증 전 로그인 거부, 중복 클릭 차단,
+  로그인, 세션 파일에 비밀번호·액세스 토큰이 없는지, 만료 직전 갱신, 동시 갱신 1회, 자동 로그인, 닉네임 저장,
+  로그아웃(갱신 토큰 폐기·세션 삭제), 갱신 거부 → 로그인 만료, 인증 서버 장애 때 세션 유지
+- 계정별 저장: 폴더 이름에 이메일 없음, 로그아웃하면 메모리 비움, 다른 계정 분리, 다시 로그인하면 복원
+- 온라인 HTTP(가짜 전송): `Authorization: Bearer`, `Idempotency-Key`, 본문 형식, 503 재시도 같은 키, 401 → 토큰 갱신 → 같은 키,
+  큰 정수 문자열, 잔액 부족은 재시도 안 함, 중복 요청 차단, 시간 초과 → 보류 → 같은 키로 회수(보상 1번),
+  보류가 남아 있으면 새 요청 안 함, 온라인 실패 때 오프라인 보상 없음, 주소 미설정
+- 시세·랭킹 공급자(테스트 데이터 표시, 서버 API 준비 중, 동순위)·희귀어 배너 대기열·WebSocket 주소 토큰 가림
+- 실시간: 로컬 WebSocket 서버에 실제로 접속해 join·welcome·move·state·moved·catch 중복·market·joined·left·ping,
+  서버가 끊으면 재접속 → join 다시 → welcome 으로 재동기화(예전 내 ID 잔상 숨김), 프로필 변경 → join, `not_joined` → join, 로그인 만료·주소 미설정이면 재접속 안 함
+
+`--no-save`를 붙이면 `user://`의 저장 파일을 건드리지 않습니다(기능 테스트는 세션 파일을 잠깐 쓰고 원래대로 돌려 놓습니다).
 
 ## 구조 한눈에
 
 ```text
-            HTTP (요청-응답, 멱등성 키)                      WebSocket (실시간, 방 단위)
- ┌──────────┐  fish / sell / upgrade   ┌────────────┐    ┌───────────┐ join/move/state  ┌──────────────┐
- │ Backend  │ ───────────────────────▶ │ 백엔드     │    │  Lobby    │ ───────────────▶ │ 실시간 서버  │
- │ (autoload)│ ◀── {ok,data,error_code} │ Lambda     │    │ (autoload)│ ◀─ welcome/joined │ (미정, 팀    │
- └────┬─────┘                           │ DynamoDB   │──▶│           │   left/moved/    │  합의 대상)  │
-      │ 오프라인: MockBackend           └────────────┘ catch       │   state/catch    └──────────────┘
-      ▼                                  (보상 커밋 후 방송)        │ 오프라인: MockPresence(봇)
-  GameState (잔액·가방 캐시, 도감)                        world_scene (맵, 아바타, NPC, 피드)
+ LoginScreen ──▶ Auth (Cognito HTTPS: SignUp·ConfirmSignUp·InitiateAuth·GetUser·RevokeToken) ── 오프라인: MockCognito
+      │ signed_in
+      ▼
+ Account.begin(sub)  ─ user://accounts/<sub 해시>/ profile.cfg · save.json · pending_ops.json · mock_server.json
+      │
+      ▼
+ world_scene ──────────────┬──────────────────────────────────────┐
+   │                       │ HTTP (요청-응답)                      │ WebSocket (실시간, harbor-1)
+   ▼                       ▼                                      ▼
+ GameState ◀── Backend: POST /fish /sell /upgrade           Lobby: join·move·state·ping ▶
+ (잔액·가방 캐시,   Authorization: Bearer · Idempotency-Key     ◀ welcome·joined·left·moved·state·catch·rare_catch·market·error
+  도감·누적 기록)   재시도 같은 키 · 401 갱신 · 결과 불명 보류      ├─▶ Market (시세)   ├─▶ Ranking (이 방 집계)
+                  오프라인: MockBackend                         오프라인: MockPresence(봇·시세·희귀어)
 ```
 
-- **Backend**: 돈과 아이템이 걸린 판정을 맡습니다(낚시 보상, 판매, 강화). 서버가 결정하고, 클라이언트는 결과만 반영합니다.
-- **Lobby**: 같은 방 사람들의 위치·상태·획득 소식을 맡습니다. 보여 주기용이라 결과를 바꾸지 않습니다.
-  - 획득 알림(`catch`)은 클라이언트가 보내지 않습니다. 서버가 낚시 보상을 커밋한 뒤 방에 알립니다(조작 방지).
+- **Backend**: 돈과 아이템이 걸린 판정(낚시 보상, 판매, 강화). 서버가 결정하고, 클라이언트는 응답만 반영합니다.
+  온라인 연결이 실패해도 오프라인 목업으로 대신 보상하지 않습니다.
+- **Lobby**: 같은 방 사람들의 위치·상태·획득 소식. 보여 주기용이라 결과를 바꾸지 않습니다.
+  획득 알림(`catch`·`rare_catch`)은 서버가 낚시 보상을 커밋한 뒤 보냅니다(클라이언트는 보내지 않음).
 
 ## 게임 흐름 (내 캐릭터)
 
@@ -127,109 +166,117 @@ CONNECTING ─(welcome)→ FREE(걷기) ─(물가에서 누르기)→ CHARGING 
 ## 파일 구조
 
 ```text
-project.godot          자동 로드: FishDB, Backend, GameState, Lobby, Sfx
-config/backend.cfg     모드(offline/online), HTTP 주소·경로·헤더, WebSocket 주소·방, 목업 설정
-                       (개인 값은 config/backend.local.cfg, Git 제외)
+project.godot          시작 장면 scenes/app.tscn
+                       자동 로드: FishDB, Account, Backend, Auth, GameState, Market, Lobby, Ranking, Sfx
+config/backend.cfg     기본 설정(오프라인). 섹션 [backend] [paths] [auth] [account] [presence] [mock]
+config/deploy.example.cfg  배포 출력값 예시 → config/deploy.cfg 로 복사 (Git 제외, 웹 빌드에 포함)
+config/backend.local.cfg   개인 개발용 덮어쓰기 (Git 제외, 웹 빌드에서도 제외)
 data/fish.json         물고기 10종 · 등급 6단계 · 아이콘 정의
-data/world.json        타일 시트 · 바닥 타일(자동 타일 좌표) · 소품(건물·나무·등대…) 정의와 지나갈 수 없는 칸
-data/maps/harbor.json  맵: 바닥 글자 지도 · 선착장 · 소품 위치 · NPC(이름·대사) · 구역 이름 (tools/gen_map.py 가 만든다)
-scenes/main.tscn       맵 장면 (노드는 스크립트가 만든다)
+data/world.json        타일 시트 · 바닥 타일 · 소품 정의와 지나갈 수 없는 칸
+data/maps/harbor.json  맵 (tools/gen_map.py 가 만든다)
+scenes/app.tscn        시작 장면: 로그인 → 항구 → 로그아웃 시 로그인으로
+scenes/main.tscn       항구 장면 (따로 실행하면 오프라인 개발 계정으로 들어온다)
 scripts/
+  app/app.gd           로그인·계정·항구 장면 전환, F11 전체화면
   autoload/
-    fish_db.gd         fish.json → FishData. 표시 확률, 목업용 가중치 추첨, 아이콘
-    backend.gd         HTTP API 계층: fish() / sell() / upgrade() / fetch_profile(). 멱등성 키·재시도
-    game_state.gd      잔액·가방·낚싯대 단계(서버 응답 캐시) + 도감(클라이언트 저장)
-    lobby.gd           실시간 방: 플레이어 목록·위치·상태·획득 알림. 메시지 프로토콜 정의
-    sfx.gd             효과음·BGM 재생, 음량·음소거 저장
-  data/fish_data.gd    물고기 Resource (class_name FishData)
+    fish_db.gd         fish.json → FishData
+    account.gd         로그인한 계정: 계정별 저장 폴더, 프로필(닉네임·외형), 이전 버전 저장 옮기기
+    auth.gd            Cognito 인증: 가입·인증번호·로그인·자동 로그인·토큰 갱신(한 번만)·로그아웃·닉네임 저장. 오류 한국어 문구
+    backend.gd         HTTP API: fish/sell/upgrade. 멱등성 키, 같은 키 재시도, 401 갱신, 결과 불명 요청 보류·회수, 중복 실행 방지
+    game_state.gd      잔액·가방·낚싯대(서버 응답 캐시) + 도감 + 누적 기록(획득·희귀어·판매 수익·최고 낚싯대·희귀어 기록)
+    market.gd          시세: market 메시지 → 현재가·직전가·갱신 시각
+    lobby.gd           실시간 방: 플레이어 목록 재동기화, 잔상·중복 알림 제거, 연결 상태
+    ranking.gd         랭킹: 이 방 실시간 집계 + 전체 랭킹 공급자(서버/테스트 데이터)
+    sfx.gd             효과음·BGM, 음량 저장
+  data/
+    fish_data.gd       물고기 Resource
+    nickname.gd        닉네임 규칙
+    profile_store.gd / local_profile_store.gd   프로필 저장소 인터페이스 / 계정별 로컬 파일 (서버 저장으로 바꿀 자리)
   net/
-    backend_result.gd  응답 봉투 파싱, 10진 문자열 정수 변환, 재시도 판단
-    mock_backend.gd    오프라인 HTTP 목업 (백엔드와 같은 검증·오류 코드·멱등성)
-    mock_presence.gd   오프라인 실시간 목업 (봇이 길찾기로 바닷가↔마을을 오가며 낚시, 입장·퇴장, 내 획득 방송)
-    websocket_presence.gd  온라인 실시간 전송 (WebSocketPeer, 자동 재접속)
+    app_config.gd      설정 파일 세 개를 겹쳐 읽기
+    http_sender.gd     HTTPRequest 한 번 보내기 (시간 초과·네트워크 오류 구분)
+    cognito_client.gd  Cognito HTTPS API 호출, 오류 해석, JWT 내용 읽기
+    mock_cognito.gd    오프라인 Cognito (비밀번호는 솔트+해시만, 인증번호는 화면에)
+    backend_result.gd  응답 봉투 파싱, 10진 문자열 정수, 재시도·불확실 판단, 오류 문구
+    mock_backend.gd    오프라인 HTTP 목업 (서버와 같은 검증·오류 코드·멱등성·시세 변동)
+    mock_presence.gd   오프라인 실시간 목업 (봇, 시세, 희귀어 알림)
+    websocket_presence.gd  온라인 실시간 (?token=, 5분 ping, 재접속 백오프, 토큰 갱신)
+    ranking_provider.gd / server_ranking_provider.gd / mock_ranking_provider.gd   랭킹 공급자
   world/
-    world_scene.gd     메인 장면: 걷기·충돌, 상호작용, 낚시 상태 기계, NPC 행동, 카메라, HUD(피드·미니맵·구역 이름)
-    world_map.gd       맵: 타일(TileMapLayer)·자동 타일·선착장·소품, 충돌, 낚시 가능 판정, 길찾기(AStarGrid2D), 등대 불빛
-    player_avatar.gd   플레이어 한 명 (4방향 걷기·낚시 애니메이션, 이름표, 입질 말풍선, 찌 물결, 획득 물고기 띄우기)
-    npc.gd             마을 NPC (대기 애니메이션, 이름표, 가까우면 말풍선)
-  fishing/
-    reel_minigame.gd   미니게임 ① 릴 감기
-    arrow_minigame.gd  미니게임 ② 방향키 입력
+    world_scene.gd     항구 장면: 걷기·충돌, 낚시 상태 기계, NPC, HUD(연결 상태·아이콘 메뉴·피드·미니맵), 이름표 겹침 줄이기
+    world_map.gd       맵·충돌·낚시 판정·길찾기
+    player_avatar.gd   플레이어 (외형 8종 = 시트 2 × 색조 4, 위치 보간, 이름표)
+    npc.gd             마을 NPC
+  fishing/             reel_minigame.gd · arrow_minigame.gd
   ui/
-    collection_panel.gd  가방 / 도감 / 낚시점 화면 (판매·강화는 NPC 에게서 열었을 때만)
-    dialogue_box.gd      대화창 (글자 하나씩, 선택지)
-    fish_icon_view.gd    물고기 아이콘 (텍스처 없으면 도형, 못 잡았으면 실루엣)
-    ui_theme.gd          HUD 공용 테마
-    pixel_icons.gd       메뉴와 소리 설정용 도트 아이콘
-    settings_panel.gd    첫 입장, 닉네임 변경, 소리 설정
-tests/                 smoke_test, screenshot
+    login_screen.gd    로그인·회원가입·인증번호·자동 로그인 화면
+    character_panel.gd 캐릭터 만들기·변경
+    avatar_preview.gd  외형 미리보기(전신·얼굴)
+    pixel_window.gd    공용 도트 창(제목·닫기·열고 닫는 애니메이션·Esc)
+    market_panel.gd    시세표
+    ranking_panel.gd   랭킹 (메달·내 줄 강조·내 기록·쪽 넘김·불러오는 중/비었음/오류/준비 중)
+    rare_banner.gd     희귀어 전체 알림 배너 (차례 대기·중복 제거·반짝임·전용 효과음)
+    collection_panel.gd  가방(시세 판매·수량 선택·예상 금액) / 도감 / 낚시점
+    settings_panel.gd  계정·캐릭터 변경·로그아웃·전체화면·소리
+    dialogue_box.gd · fish_icon_view.gd · ui_theme.gd(공용 테마·조사 처리) · pixel_icons.gd(도트 아이콘)
+tests/                 smoke_test, feature_test, screenshot
 tools/copy_assets.sh   에셋 사본 만들기
-tools/gen_map.py       맵 JSON 만들기 (해안선·길·건물·NPC 위치를 고친 뒤 `py tools/gen_map.py`)
+tools/gen_map.py       맵 JSON 만들기
+docs/online-setup.md   온라인 설정 · 웹 빌드·배포 · 백엔드/서버 요청 사항
 ```
 
 ## 백엔드(HTTP)와 맞춘 것
 
-백엔드 저장소의 `docs/api-contract.md`, `docs/client-integration.md`, `docs/database-design.md`를 기준으로 했습니다.
-백엔드 문서 스스로 **임시 계약**이라고 밝히고 있습니다.
+백엔드 저장소의 `docs/client-integration.md`와 서버 저장소의 `docs/client-guide.md`를 기준으로 했습니다.
 
 | 백엔드 | 클라이언트 |
 |---|---|
 | `BalanceSettings`: 물고기 ID → 가중치. `FishingEngine.draw()`가 가중치에 비례해 추첨 | `fish.json`의 `id`·`weight`. 목업 추첨도 같은 규칙(가중치 0 제외)을 따릅니다 |
 | ID 규칙: 비어 있지 않고 공백·출력 불가 문자 없음 | `FishData.is_valid_id()` |
-| 시세 정책의 기준가, 판매 단가는 서버가 결정 | `base_price`는 표시용. 실제 판매가는 응답의 `unitPrice` |
+| 인증: HTTP API JWT authorizer, `Authorization` 에 Cognito AccessToken | `Authorization: Bearer <AccessToken>` (`auth_scheme`), 만료 120초 전 갱신 |
+| 401 (`authentication_required` 봉투 또는 API Gateway `{"message":"Unauthorized"}`) | 토큰 갱신 후 **같은 키**로 한 번 더. 갱신도 거부되면 로그인 화면 |
+| 시세 정책의 기준가, 판매 단가는 서버가 결정 | 판매 창은 WebSocket `market` 시세로 예상 금액을 보여 주고, 실제 금액은 응답의 `unitPrice`·`totalAmount` |
 | 낚시 본문 `{}` → `{fishId, quantity}` | `Backend.fish()` |
 | 판매 `{fishId, quantity(JSON 정수)}` → `{fishId, quantity, unitPrice, totalAmount}` | `Backend.sell(id, n)` |
 | 업그레이드 `{targetId}` → `{targetId, previousState, nextState, cost}` | `Backend.upgrade("rod")` |
 | 응답 봉투 `{request_id, ok, data, error_code, retry?}` | `BackendResult.from_envelope()` |
 | 정수는 10진 문자열. Godot int·JSON 숫자 정밀도에 주의하라는 안내 | `parse_decimal_int()`: 문자열에서 바로 int64로 바꾸고, 범위를 넘으면 거부합니다(float 경유 없음) |
 | 멱등성 키: ASCII 영숫자 `.` `_` `-`, 1~128자. 같은 키·다른 입력은 `data_conflict` | 행동마다 `op-<24 hex>` 새 키. 목업도 같은 규칙으로 처리합니다 |
-| `commit_outcome_unknown`·`committed_response_unavailable`·`temporarily_unavailable`은 **같은 키**로 재시도 | 네트워크 오류·시간 초과도 같은 키로 최대 2회 재시도합니다(지수 백오프 + 지터) |
+| `commit_outcome_unknown`·`committed_response_unavailable`·`temporarily_unavailable`(503)은 **같은 키**로 재시도 | 네트워크 오류·시간 초과도 같은 키로 최대 2회 재시도합니다(지수 백오프 + 지터) |
+| 재시도 뒤에도 결과를 모름 | 요청(작업·본문·키)을 계정별 `pending_ops.json`에 남기고, 다음 요청 전·8초마다·다음 로그인 때 **같은 키·같은 본문**으로 회수해 한 번만 반영합니다. 회수 전에는 새 요청을 보내지 않습니다 |
 | 본문에 userId·확률·가격·비용을 넣지 않음, 여분 필드 거부 | 보내지 않습니다. 목업도 거부합니다 |
 | 오류 코드 `authentication_required`·`invalid_input`·`resource_not_found`·`insufficient_balance`·`insufficient_inventory`·`data_conflict`·`internal_error` | `BackendResult.ERROR_TEXT`에 한국어 문구가 있습니다 |
 
-## 실시간(Lobby) 메시지 제안안
+## 실시간(Lobby) 메시지
 
-백엔드에는 아직 실시간 채널이 없습니다(문서에 WebSocket 형식·인증은 팀 합의 대상으로 적혀 있음).
-아래는 클라이언트가 지금 쓰는 형식이고, 목업과 WebSocket 전송이 똑같이 씁니다. 모든 메시지는 JSON 텍스트 프레임입니다.
+서버 저장소 `src/realtime/` 의 프로토콜을 그대로 씁니다. 모든 메시지는 JSON 텍스트 프레임입니다.
+접속 주소는 `WebSocketUrl?token=<AccessToken>` 이고, 토큰이 틀리면 접속 단계에서 거부됩니다(이때 토큰을 갱신해 다시 시도).
 
-| 방향 | 메시지 | 설명 |
+| 방향 | 메시지 | 클라이언트 처리 |
 |---|---|---|
-| 클라 → 서버 | `{"type":"join","room":"harbor-1","name":"…","look":3}` | 방 입장. 실제 표시 이름은 서버(사용자 META `display_name` 후보)가 정하는 것이 맞습니다 |
-| 클라 → 서버 | `{"type":"move","x":600.0,"y":402.0,"dir":3,"moving":true}` | 내 발 위치(px)·방향(0 오른쪽 · 1 위 · 2 왼쪽 · 3 아래)·걷는 중. 움직이는 동안 초당 최대 10번, 멈추면 한 번 |
-| 클라 → 서버 | `{"type":"state","state":"waiting"}` | 낚시 단계 공유 (보여 주기용) |
-| 서버 → 클라 | `{"type":"welcome","you":{player},"players":[{player},…]}` | 입장 확인, 서버가 정한 내 ID·시작 위치, 기존 플레이어 목록 |
-| 서버 → 클라 | `{"type":"joined","player":{player}}` / `{"type":"left","id":"…"}` | 입장·퇴장 |
-| 서버 → 클라 | `{"type":"moved","id":"…","x":…,"y":…,"dir":2,"moving":false}` | 다른 사람 위치. 내 것은 보내지 않아도 되고, 와도 무시합니다 |
-| 서버 → 클라 | `{"type":"state","id":"…","state":"bite"}` | 상태 변경 |
-| 서버 → 클라 | `{"type":"catch","id":"…","fishId":"golden_carp"}` | **서버가 낚시 보상 커밋 뒤에** 방 전체에 알림 |
-| 서버 → 클라 | `{"type":"error","code":"invalid_move"}` | 요청 거부 |
+| 클라 → 서버 | `{"type":"join","room":"harbor-1","name":"…","look":3}` | 접속·재접속 때마다, 캐릭터를 바꿨을 때, `not_joined` 오류 때 |
+| 클라 → 서버 | `{"type":"move","x":600.0,"y":402.0,"dir":3,"moving":true}` | 움직이는 동안 초당 최대 10번. 끊긴 동안은 쌓지 않음 |
+| 클라 → 서버 | `{"type":"state","state":"waiting"}` | 낚시 단계 (idle·charging·casting·waiting·bite·reeling·caught) |
+| 클라 → 서버 | `{"type":"ping"}` | 5분마다 (서버는 10분 조용하면 끊음) |
+| 서버 → 클라 | `welcome {you, players}` | 목록 전체 재동기화: 목록에 없는 사람과 예전 내 ID(잔상)를 지움 |
+| 서버 → 클라 | `joined` / `left` / `moved` / `state` | 입장·퇴장·위치(0.12초 늦춰 보간, 멀면 순간 이동)·상태 |
+| 서버 → 클라 | `catch {id, fishId}` | 같은 방 획득 알림. 재시도로 두 번 오면 3초 안 중복 무시 |
+| 서버 → 클라 | `rare_catch {name, fishId}` | 전체 희귀어 알림 배너 (starlight_koi·golden_carp). 6초 안 중복 무시 |
+| 서버 → 클라 | `market {prices}` | 시세 (1분마다). 받기 전에는 기준가를 "기준가"로 표시 |
+| 서버 → 클라 | `error {code}` | 안내 문구. `not_joined` 면 join 다시 |
 
-`player`는 `{id, name, look, x, y, dir, state}`입니다.
-위치는 클라이언트가 정합니다(충돌 판정도 클라이언트). 서버는 맵 범위와 이동 속도 정도만 검사하면 됩니다.
+끊기면 1·2·4·8·15·30초(+지터) 간격으로 다시 접속하고, 접속 전마다 토큰을 확인·갱신합니다.
+로그인이 만료됐거나 주소가 설정되지 않았으면 다시 시도하지 않고 상태만 보여 줍니다. 토큰이 든 주소는 화면·로그에 쓰지 않습니다.
 
-API Gateway WebSocket으로 만든다면 서버 쪽에서 맡을 일:
+## 서버 지원을 기다리는 기능 (지금 클라이언트가 하는 일)
 
-- `$connect` 인증과, 연결 ID ↔ 사용자 매핑
-- 방별 연결 목록과 마지막 위치·상태 보관
-- `move` 를 같은 방 다른 연결에 전달. 사람이 많아지면 가까운 사람에게만 보내거나 묶어서 보내기
-- `fish` Lambda 커밋 뒤 방 전체에 `catch` 방송
-
-## 연동 지점 (팀 합의 후 바꿀 곳)
-
-1. **HTTP 경로·멱등성 키 위치**: 지금은 `POST {base_url}/fish|/sell|/upgrade`와 `Idempotency-Key` 헤더를 씁니다(임시). `config/backend.cfg`의 `[paths]`와 `idempotency_header`만 바꾸면 됩니다.
-   - Lambda 테스트 이벤트 모양(`{"body": "<JSON 문자열>", "idempotencyKey": "..."}`)으로 보내야 하면 `wrap_lambda_event=true`로 둡니다.
-2. **실시간 채널**: `config/backend.cfg`의 `[presence] url`·`room`. 메시지 형식은 위 제안안입니다. 바뀌면 `lobby.gd`의 `receive()`와 각 `send()` 호출만 고치면 됩니다.
-3. **인증**: Cognito 등은 미정입니다. 지금은 HTTP `auth_header`/`auth_token` 자리만 있습니다(`backend.local.cfg`에 넣고 Git에는 올리지 않습니다). WebSocket 인증도 같은 토큰을 접속 URL이나 첫 메시지로 넘기게 될 것입니다.
-4. **조회 API**: 최초 사용자 초기화와 잔액·가방·시세·업그레이드 정책 조회는 백엔드에 아직 없습니다(api-contract Step 9.2 "추가 기능").
-   - 온라인에서는 응답으로 캐시를 갱신합니다. 판매 후 잔액은 `+totalAmount`, 강화 후에는 `-cost`로 계산합니다.
-   - 조회 API가 생기면 `Backend.fetch_profile()`만 구현하면 됩니다. 기대하는 응답 모양은 `{balance, inventory{id: 수량}, upgrades{rod: 단계}}`이고, 정수는 문자열입니다.
-5. **입질 단계**: 서버가 어종을 성공 시점에야 알려 주므로, 미니게임 난이도는 낚싯대 단계와 무작위 "입질 세기"로 정합니다.
-   - "입질(어종 결정, 미지급) → 획득 확정" 2단계 API가 생기면 BITE에서 어종을 받아 `FishData.difficulty`를 쓰면 됩니다(`world_scene.gd`의 `State.REELING`).
-   - 낚시 장소(선착장·해변·등대 언덕)에 따라 나오는 물고기를 다르게 하려면 서버 추첨에 장소 ID를 넘겨야 합니다. 구역 이름은 `WorldMap.zone_at()`으로 얻을 수 있습니다.
-   - 낚시 시간·쿨다운도 합의 대상입니다.
-6. **업그레이드 효과**: 단계·비용은 서버 정책입니다(목업 값은 `mock_backend.gd`의 `UPGRADE_POLICY`). 미니게임 효과는 클라이언트 임시 값입니다(`game_state.gd`).
-7. **도감**: 백엔드에 없는 기능이라 지금은 클라이언트에만 저장합니다. 도감 관리인 등록은 `GameState.register_pending()` 한 곳이라, 도감 API가 생기면 거기서 요청을 보내면 됩니다.
-8. **내보내기(export)**: `config/*.cfg`와 `data/*.json`은 리소스가 아닙니다. 내보내기 프리셋의 "리소스가 아닌 파일 포함" 필터에 `*.cfg, *.json`을 추가해야 합니다.
+| 기능 | 지금 | 서버에 생기면 |
+|---|---|---|
+| 잔액·가방·낚싯대 조회 (GET /me 등) | 조회 API가 없어 **호출하지 않습니다.** 새 계정은 초기 잔액 50을 가정(`*` 표시)하고 응답으로 계정별 캐시를 갱신 | `Backend.fetch_profile()` 만 구현 → `GameState.apply_profile()` |
+| 외형(look) 저장 | 계정별 `profile.cfg` (`LocalProfileStore`). 닉네임은 Cognito `preferred_username` 에도 저장 | `ProfileStore` 를 서버 구현으로 교체 |
+| 도감·누적 기록·희귀어 기록 | 계정별 `save.json` | 서버 기록 API |
+| 전체 랭킹 | 온라인: "서버 전체 랭킹 API 준비 중". 이 방 랭킹(물고기·희귀어)은 실시간 `catch` 로 집계. 오프라인: 테스트 데이터(“실제 순위 아님” 표시) | `ServerRankingProvider.fetch()` 에 연결 (제안 형식은 그 파일 주석과 docs/online-setup.md) |
+| 낚싯대 강화 비용 | 서버 정책(0→1 50, 150, 400, 1000, 2500)을 "예상"으로 표시 | 정책 조회 API |
 
 ## 사용한 에셋과 출처
 
@@ -250,9 +297,11 @@ LimeZu 원본: https://limezu.itch.io — 게임 크레딧에 표기하세요.
 
 ## 다음에 할 만한 것
 
-- 실시간 서버 만들기: API Gateway WebSocket + Lambda + DynamoDB 연결 테이블, 또는 별도 서버. 위 메시지 제안안을 팀과 확정
+- 서버 조회·랭킹·프로필 API가 생기면 연결 (위 "서버 지원을 기다리는 기능")
+- 입질 2단계 API("입질: 어종 결정, 미지급 → 획득 확정")가 생기면 BITE에서 어종을 받아 `FishData.difficulty`로 미니게임 난이도를 정하기
+  (지금은 낚싯대 단계와 무작위 "입질 세기", `world_scene.gd`의 `State.REELING`)
 - LimeZu Farmer Generator로 외형을 여러 개 만들어 `PlayerAvatar.LOOKS`에 추가하기. 지금은 시트 2종 × 색조 4종입니다
 - 건물 안(실내) 맵, 맵 사이 이동. 지금은 한 장짜리 맵입니다
 - 물고기마다 다른 아이콘 그리기. 지금은 4가지 물고기 그림을 색조로 구분합니다
 - 채팅·이모트 (Lobby 메시지 `{"type":"chat"}` 추가)
-- 낚시 장소별 물고기 차이 (서버 추첨에 장소 ID 전달 — 위 연동 지점 5)
+- 낚시 장소별 물고기 차이 (서버 추첨에 장소 ID 전달. 구역 이름은 `WorldMap.zone_at()`)
