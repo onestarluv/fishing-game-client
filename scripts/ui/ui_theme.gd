@@ -1,33 +1,85 @@
 class_name UiTheme
 extends RefCounted
-## HUD 공용 테마: 불투명한 남색 패널과 버튼. 맵 위에 겹쳐도 글자가 잘 읽히게 한다.
+## 항구의 16px 타일에 맞춘 공용 UI.
+
+const Icons := preload("res://scripts/ui/pixel_icons.gd")
+const INK := Color("1d303d")
+const SEA := Color("244854")
+const DEEP := Color("193742")
+const FOAM := Color("83dbca")
+const PAPER := Color("fff0cb")
+const GOLD := Color("ffce69")
+const CORAL := Color("ff846d")
+const MUTED := Color("afcfd0")
+const SHADE := Color("0f2234a6")
 
 
 static func make() -> Theme:
 	var t := Theme.new()
-	var panel := _box(Color(0.07, 0.09, 0.14, 0.95), Color(0.55, 0.65, 0.85, 0.9), 6)
-	t.set_stylebox("panel", "PanelContainer", panel)
-	t.set_stylebox("panel", "TabContainer", _box(Color(0.1, 0.12, 0.19, 0.97), Color(0.35, 0.42, 0.6), 6))
-	t.set_stylebox("tab_selected", "TabContainer", _box(Color(0.2, 0.26, 0.4), Color(0.55, 0.65, 0.85), 4))
-	t.set_stylebox("tab_unselected", "TabContainer", _box(Color(0.1, 0.12, 0.19, 0.9), Color(0.3, 0.35, 0.5), 4))
-	t.set_stylebox("tab_hovered", "TabContainer", _box(Color(0.16, 0.2, 0.3), Color(0.45, 0.55, 0.75), 4))
-	t.set_stylebox("normal", "Button", _box(Color(0.15, 0.19, 0.29, 0.95), Color(0.4, 0.5, 0.7), 4))
-	t.set_stylebox("hover", "Button", _box(Color(0.22, 0.28, 0.42, 0.97), Color(0.6, 0.7, 0.9), 4))
-	t.set_stylebox("pressed", "Button", _box(Color(0.1, 0.13, 0.2), Color(0.6, 0.7, 0.9), 4))
-	t.set_stylebox("disabled", "Button", _box(Color(0.12, 0.13, 0.16, 0.9), Color(0.25, 0.27, 0.32), 4))
-	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	t.set_color("font_disabled_color", "Button", Color(0.5, 0.52, 0.58))
+	t.default_font_size = 12
+	t.set_color("font_color", "Label", Color("fff9e4"))
+	t.set_stylebox("panel", "PanelContainer", frame(SEA, 10, 8))
+	t.set_stylebox("panel", "TabContainer", frame(DEEP, 8, 8))
+	for type in ["TabContainer", "TabBar"]:
+		t.set_stylebox("tab_selected", type, frame(GOLD, 12, 5))
+		t.set_stylebox("tab_unselected", type, frame(SEA, 12, 5))
+		t.set_stylebox("tab_hovered", type, frame(Color("387080"), 12, 5))
+		t.set_color("font_selected_color", type, INK)
+		t.set_color("font_unselected_color", type, MUTED)
+		t.set_color("font_hovered_color", type, Color.WHITE)
+	t.set_stylebox("normal", "Button", frame(PAPER))
+	t.set_stylebox("hover", "Button", frame(Color("ffdb85")))
+	t.set_stylebox("pressed", "Button", frame(GOLD))
+	t.set_stylebox("hover_pressed", "Button", frame(GOLD))
+	t.set_stylebox("disabled", "Button", frame(Color("90a8a8")))
+	for state in ["", "hover_", "pressed_", "hover_pressed_", "focus_", "disabled_"]:
+		t.set_color("font_" + state + "color", "Button", INK)
+	var focus := StyleBoxFlat.new()
+	focus.draw_center = false
+	focus.border_color = FOAM
+	focus.set_border_width_all(1)
+	focus.set_expand_margin_all(1)
+	t.set_stylebox("focus", "Button", focus)
+	t.set_stylebox("focus", "HSlider", focus)
+	var rail := frame(DEEP, 0, 4)
+	t.set_stylebox("slider", "HSlider", rail)
+	var fill := frame(FOAM, 0, 4)
+	t.set_stylebox("grabber_area", "HSlider", fill)
+	t.set_stylebox("grabber_area_highlight", "HSlider", frame(GOLD, 0, 4))
+	for state in ["grabber", "grabber_highlight"]:
+		t.set_icon(state, "HSlider", Icons.get_icon("float"))
 	return t
 
 
-static func _box(bg: Color, border: Color, margin: float) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
-	s.set_border_width_all(1)
-	s.set_corner_radius_all(3)
-	s.content_margin_left = margin
-	s.content_margin_right = margin
-	s.content_margin_top = maxf(2.0, margin - 3.0)
-	s.content_margin_bottom = maxf(2.0, margin - 3.0)
-	return s
+## 모서리와 위·아래 빛을 고정하고 가운데만 늘린다.
+static func frame(color: Color, horizontal := 7, vertical := 4) -> StyleBoxTexture:
+	var image := Image.create(9, 9, false, Image.FORMAT_RGBA8)
+	for y in 9:
+		for x in 9:
+			var dx := mini(x, 8 - x)
+			var dy := mini(y, 8 - y)
+			if dx + dy < 2:
+				continue
+			var pixel := color
+			if dx == 0 or dy == 0 or dx + dy == 2:
+				pixel = INK.darkened(0.3)
+			elif y >= 6:
+				pixel = color.darkened(0.22)
+			elif y == 1 or x == 1:
+				pixel = color.lightened(0.25)
+			image.set_pixel(x, y, pixel)
+	var box := StyleBoxTexture.new()
+	box.texture = ImageTexture.create_from_image(image)
+	box.set_texture_margin_all(4)
+	box.content_margin_left = horizontal
+	box.content_margin_right = horizontal
+	box.content_margin_top = vertical
+	box.content_margin_bottom = vertical + 1
+	return box
+
+
+static func dim(parent: Control) -> void:
+	var overlay := ColorRect.new()
+	overlay.color = SHADE
+	parent.add_child(overlay)
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

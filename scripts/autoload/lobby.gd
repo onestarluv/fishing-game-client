@@ -19,6 +19,7 @@ extends Node
 
 signal connection_changed(connected: bool, text: String)
 signal player_joined(info: Dictionary)
+signal local_name_changed(nickname: String)
 signal player_left(id: String)
 signal player_moved(id: String, pos: Vector2, dir: int, moving: bool)
 signal player_state_changed(id: String, state: String)
@@ -27,12 +28,15 @@ signal server_error(code: String)
 
 const CONFIG_PATH := "res://config/backend.cfg"
 const LOCAL_CONFIG_PATH := "res://config/backend.local.cfg"
+const NAME_PATH := "user://nickname.cfg"
+const NAME_LIMIT := 10
 
 var players: Dictionary = {}       # id -> {id, name, look, pos: Vector2, dir, moving, state}
 var local_id: String = ""
 var room: String = "harbor-1"
 var ws_url: String = "ws://127.0.0.1:8081"
 var player_name: String = ""
+var has_nickname := false
 var bot_count: int = 12
 var connected: bool = false
 var world: WorldMap = null         # 목업 봇이 길을 찾을 맵
@@ -47,8 +51,35 @@ func _ready() -> void:
 			ws_url = str(cfg.get_value("presence", "url", ws_url))
 			player_name = str(cfg.get_value("presence", "player_name", player_name))
 			bot_count = int(cfg.get_value("mock", "bot_count", bot_count))
-	if player_name.strip_edges() == "":
-		player_name = "낚시꾼%04d" % (randi() % 10000)
+	if GameState.persist:
+		var config := ConfigFile.new()
+		if config.load(NAME_PATH) == OK:
+			var saved: Variant = config.get_value("player", "nickname", "")
+			if saved is String and valid_nickname(saved):
+				player_name = saved.strip_edges()
+				has_nickname = true
+
+
+func valid_nickname(value: String) -> bool:
+	var trimmed := value.strip_edges()
+	return not trimmed.is_empty() and trimmed.length() <= NAME_LIMIT and trimmed == trimmed.strip_escapes()
+
+
+func set_nickname(value: String) -> bool:
+	if not valid_nickname(value):
+		return false
+	player_name = value.strip_edges()
+	has_nickname = true
+	if is_mock() and players.has(local_id):
+		players[local_id]["name"] = player_name
+		local_name_changed.emit(player_name)
+	if GameState.persist:
+		var config := ConfigFile.new()
+		config.set_value("player", "nickname", player_name)
+		if config.save(NAME_PATH) != OK:
+			push_warning("닉네임을 저장하지 못했습니다.")
+			return false
+	return true
 
 
 ## 맵에 들어간다. 오프라인이면 목업, 온라인이면 WebSocket.

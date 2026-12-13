@@ -28,6 +28,8 @@ func close() -> void:
 func send(msg: Dictionary) -> void:
 	if str(msg.get("type", "")) == "join":
 		_join_msg = msg            # 다시 연결되면 자동으로 다시 들어간다
+		if not _was_open:
+			return
 	var text := JSON.stringify(msg)
 	if _peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		_peer.send_text(text)
@@ -54,8 +56,9 @@ func _process(delta: float) -> void:
 		WebSocketPeer.STATE_OPEN:
 			if not _was_open:
 				_was_open = true
-				if _queue.is_empty() and not _join_msg.is_empty():
-					_queue.append(JSON.stringify(_join_msg))
+				if not _join_msg.is_empty():
+					_join_msg["name"] = _lobby.player_name
+					_queue.push_front(JSON.stringify(_join_msg))
 				for text in _queue:
 					_peer.send_text(text)
 				_queue.clear()

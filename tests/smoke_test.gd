@@ -199,6 +199,64 @@ func _wait_until(cond: Callable, limit: float) -> bool:
 	return cond.call()
 
 
+func _tap(key: Key) -> void:
+	for pressed in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = key
+		event.pressed = pressed
+		get_viewport().push_input(event)
+
+
+func _test_settings(scene: Node) -> void:
+	print("[소리 설정]")
+	var settings: Control = scene._settings
+	var master := AudioServer.get_bus_index("Master")
+	var music := AudioServer.get_bus_index("Music")
+	var effects := AudioServer.get_bus_index("Effects")
+	_tap(KEY_ESCAPE)
+	await get_tree().process_frame
+	_check(settings.visible and scene._ui_open(), "Esc로 설정 열기")
+	settings._nickname.text = "  구름낚시  "
+	settings._apply_name()
+	_check(scene._local.display_name == "구름낚시" and Lobby.display_name_of(Lobby.local_id) == "구름낚시", "설정에서 닉네임 변경 즉시 반영")
+	settings._nickname.text = "12345678901"
+	settings._apply_name()
+	_check(Lobby.player_name == "구름낚시", "너무 긴 닉네임 거부")
+	settings._sliders.master.grab_focus()
+	_check(settings.size == Vector2(640, 360), "설정이 게임 화면 전체의 클릭 차단")
+	_tap(KEY_B)
+	_check(not scene._collection.visible, "설정 중 도감 단축키 차단")
+	settings._sliders.master.value = 75
+	settings._sliders.music.value = 0
+	settings._sliders.effects.value = 40
+	_check(Sfx._bgm.bus == "Music" and Sfx._players[0].bus == "Effects", "배경음과 효과음 출력 분리")
+	_check(AudioServer.is_bus_mute(music) and not AudioServer.is_bus_mute(effects), "배경음만 끄기")
+	_check(is_equal_approx(AudioServer.get_bus_volume_linear(effects), 0.4), "효과음 크기 즉시 반영")
+	settings._mute.button_pressed = true
+	_check(AudioServer.is_bus_mute(master), "전체 음소거")
+	var saved := Sfx._settings_config().encode_to_text()
+	settings._mute.button_pressed = false
+	_check(not AudioServer.is_bus_mute(master) and is_equal_approx(AudioServer.get_bus_volume_linear(master), 0.75), "음소거 해제 후 볼륨 유지")
+	_tap(KEY_ESCAPE)
+	_check(not settings.visible and not scene._ui_open(), "Esc로 설정 닫기")
+	_tap(KEY_ESCAPE)
+	_check(settings.visible and settings._sliders.effects.value == 40, "설정 다시 열기")
+	settings._reset()
+	_check(Sfx.levels == Sfx.DEFAULTS and not Sfx.muted and not AudioServer.is_bus_mute(music), "소리 기본값 복원")
+	var config := ConfigFile.new()
+	_check(config.parse(saved) == OK, "저장한 설정 읽기")
+	Sfx._read_settings(config)
+	_check(Sfx.levels == {"master": 75, "music": 0, "effects": 40} and Sfx.muted, "음량과 음소거 저장 형식 왕복")
+	config.set_value("audio", "master", -5)
+	config.set_value("audio", "music", "bad")
+	config.set_value("audio", "effects", 200)
+	Sfx._read_settings(config)
+	_check(Sfx.levels == {"master": 0, "music": Sfx.DEFAULTS.music, "effects": 100}, "잘못된 설정 범위와 타입 처리")
+	Sfx._read_settings(ConfigFile.new())
+	Sfx._apply_levels()
+	settings.close()
+
+
 func _test_world_session() -> void:
 	print("[맵 장면 · 온라인 · 낚시 · NPC]")
 	var scene: Node = load("res://scenes/main.tscn").instantiate()
@@ -212,13 +270,22 @@ func _test_world_session() -> void:
 	Lobby.player_moved.connect(func(id: String, _p: Vector2, _d: int, _m: bool):
 		if id != Lobby.local_id:
 			feed["other_moves"] += 1)
+	Lobby.has_nickname = false
 	add_child(scene)
+	_check(scene._settings.visible and Lobby.transport() == null, "첫 입장 전에 닉네임 입력")
+	scene._settings._nickname.text = "   "
+	scene._settings._apply_name()
+	_check(not Lobby.has_nickname and Lobby.transport() == null, "빈 이름으로 입장하지 않음")
+	scene._settings._nickname.text = "바다솔"
+	scene._settings._apply_name()
 	await _wait_until(func(): return scene._local != null, 5.0)
+	_check(Lobby.has_nickname and scene._local.display_name == "바다솔", "첫 닉네임으로 입장")
 	_check(Lobby.players.size() == 5 and Lobby.local_id != "", "접속: 나 + 봇 4명 (%d명)" % Lobby.players.size())
 	_check(scene._avatars.size() == Lobby.players.size(), "플레이어마다 아바타 하나")
 	_check(scene._npcs.size() == 4, "NPC 4명 배치")
 	_check(scene._local.position.distance_to(scene._world.spawn_px) < 1.0, "시작 위치에서 시작")
 	_check(scene._world.lamp_px != Vector2.INF, "등대 불빛 위치")
+	await _test_settings(scene)
 
 	# 내 위치 동기화: 낚시 자리로 옮기면 서버(목업)가 내 위치를 안다
 	var spot: Dictionary = {}

@@ -38,7 +38,11 @@ const FOLLOW_SPEED := 140.0
 static var _frames_cache: Dictionary = {}  # look -> SpriteFrames (없으면 null)
 
 var player_id: String = ""
-var display_name: String = ""
+var display_name: String = "":
+	set(value):
+		display_name = value
+		if _name_label != null:
+			_name_label.text = value
 var look: int = 0
 var is_local: bool = false
 var dir: int = 3
@@ -82,8 +86,8 @@ func _ready() -> void:
 	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	_name_label.add_theme_constant_override("outline_size", 3)
 	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name_label.size = Vector2(90, 14)
-	_name_label.position = Vector2(-45, -38)
+	_name_label.size = Vector2(140, 14)
+	_name_label.position = Vector2(-70, -38)
 	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_name_label)
 

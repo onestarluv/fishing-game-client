@@ -25,8 +25,8 @@ var _waiting_choice: bool = false
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_PASS
 	visible = false
 	_panel = PanelContainer.new()
 	_panel.position = Vector2(16, 268)
@@ -38,11 +38,11 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation", 2)
 	_panel.add_child(col)
 	_name = Label.new()
-	_name.add_theme_color_override("font_color", Color(0.6, 1.0, 0.7))
+	_name.add_theme_color_override("font_color", UiTheme.GOLD)
 	col.add_child(_name)
 	_text = Label.new()
 	_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_text.custom_minimum_size = Vector2(590, 48)
+	_text.custom_minimum_size = Vector2(580, 48)
 	col.add_child(_text)
 	_choice_box = VBoxContainer.new()
 	_choice_box.position = Vector2(470, 200)
@@ -102,7 +102,7 @@ func _show_choices(choices: Array) -> void:
 			_selected = i
 			_advance_signal(0))
 		_choice_box.add_child(b)
-	_choice_box.position = Vector2(470, 264 - choices.size() * 22)
+	_choice_box.position = Vector2(470, 264 - choices.size() * 24)
 	_refresh_choices()
 
 
@@ -118,7 +118,7 @@ func _refresh_choices() -> void:
 	for i in _choice_box.get_child_count():
 		var b: Button = _choice_box.get_child(i)
 		b.text = ("▶ " if i == _selected else "   ") + str(_choices[i])
-		b.modulate = Color(1, 0.95, 0.6) if i == _selected else Color.WHITE
+		b.modulate = UiTheme.GOLD if i == _selected else Color.WHITE
 
 
 var _last_result: int = 0

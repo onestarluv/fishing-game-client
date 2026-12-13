@@ -7,18 +7,19 @@ extends Node2D
 ## 낚시 한 번: 물가에서 Space 꾹 → 떼서 던지기 → 입질(!)에 Space → 미니게임(릴 감기 또는 방향키) → 서버 확정 → 획득
 ## 각 단계는 Lobby.set_local_state() 로, 위치는 Lobby.send_move() 로 같은 방 사람들에게 보인다.
 ##
-## 조작: 방향키/WASD 이동 · Shift 달리기 · Space/E/Enter 말 걸기·던지기 · Tab/I 가방 · B 도감 · M 지도
+## 조작: 방향키/WASD 이동 · Shift 달리기 · Space/E/Enter 말 걸기·던지기 · Tab/I 가방 · B 도감 · M 지도 · Esc 설정
 
 signal cycle_finished(success: bool, fish_id: String)
 
 enum State { CONNECTING, FREE, CHARGING, CASTING, WAITING, BITE, REELING, RESOLVING, RESULT, MESSAGE, BUSY }
 
+const SettingsPanel := preload("res://scripts/ui/settings_panel.gd")
 const ROD_ICON := "res://assets/thirdparty/limezu/fishing/rod_icon.png"
 const WALK_SPEED := 78.0
 const RUN_SPEED := 125.0
 const TALK_DISTANCE := 26.0
 const MOVE_SEND_SEC := 0.1
-const FEED_MAX := 4
+const FEED_MAX := 2
 const MINIMAP_SCALE := 1.2
 
 var state: State = State.CONNECTING
@@ -48,12 +49,17 @@ var _sent_pos: Vector2 = Vector2.INF
 var _sent_dir: int = -1
 var _sent_moving: bool = false
 var _flash_left: float = 0.0
+var _walk_hint_left := 5.0
 
-var _top_label: Label
+var _gold: Label
+var _rod: Label
+var _dex: Label
+var _settings: SettingsPanel
 var _room_label: Label
 var _hint_label: Label
-var _zone_banner: Label
+var _hint_panel: PanelContainer
 var _feed: VBoxContainer
+var _fishing_shade: ColorRect
 var _minimap: TextureRect
 var _reel: ReelMinigame
 var _arrows: ArrowMinigame
@@ -96,6 +102,9 @@ func _ready() -> void:
 	Backend.request_started.connect(func(_op): _update_top())
 	Backend.request_finished.connect(func(_r): _update_top())
 	Lobby.player_joined.connect(_on_player_joined)
+	Lobby.local_name_changed.connect(func(nickname: String):
+		if _local != null:
+			_local.display_name = nickname)
 	Lobby.player_left.connect(_on_player_left)
 	Lobby.player_moved.connect(_on_player_moved)
 	Lobby.player_state_changed.connect(_on_player_state)
@@ -105,6 +114,9 @@ func _ready() -> void:
 
 	_update_top()
 	_enter(State.CONNECTING)
+	if not Lobby.has_nickname:
+		_settings.open(true)
+		await _settings.first_name_chosen
 	Lobby.join(_world)
 	Sfx.play_bgm()
 
@@ -118,38 +130,61 @@ func _exit_tree() -> void:
 func _build_hud() -> void:
 	var hud := CanvasLayer.new()
 	add_child(hud)
+	var layer := Control.new()
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.theme = UiTheme.make()
+	hud.add_child(layer)
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.theme = UiTheme.make()
-	hud.add_child(root)
+	layer.add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var top_bar := ColorRect.new()          # 윗줄 글자가 맵 위에서도 읽히도록
-	top_bar.color = Color(0, 0, 0, 0.35)
-	top_bar.size = Vector2(640, 36)
-	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(top_bar)
+	_fishing_shade = ColorRect.new()
+	_fishing_shade.color = Color("10283a33")
+	_fishing_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_fishing_shade)
+	_fishing_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	if ResourceLoader.exists(ROD_ICON):
-		var rod := TextureRect.new()
-		rod.texture = load(ROD_ICON)
-		rod.position = Vector2(6, 6)
-		root.add_child(rod)
-	_top_label = _outlined_label()
-	_top_label.position = Vector2(26, 4)
-	root.add_child(_top_label)
-	_room_label = _outlined_label()
-	_room_label.position = Vector2(26, 20)
-	root.add_child(_room_label)
+	var stats := PanelContainer.new()
+	stats.position = Vector2(8, 7)
+	stats.add_theme_stylebox_override("panel", UiTheme.frame(UiTheme.DEEP, 8, 4))
+	root.add_child(stats)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	stats.add_child(row)
+	_room_label = Label.new()
+	_room_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	_room_label.tooltip_text = "%s · %s" % [_world.map_name, "오프라인" if Backend.is_offline() else "온라인"]
+	_room_label.add_theme_color_override("font_color", UiTheme.FOAM)
+	row.add_child(_room_label)
+	row.add_child(VSeparator.new())
+	_gold = _stat(row, UiTheme.Icons.get_icon("coin"), UiTheme.GOLD)
+	_rod = _stat(row, load(ROD_ICON) if ResourceLoader.exists(ROD_ICON) else null)
+	_dex = _stat(row, UiTheme.Icons.get_icon("book"))
+	_dex.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dex.tooltip_text = "도감 등록 수 / 전체 종류   +등록 대기"
 
 	var buttons := HBoxContainer.new()
-	buttons.position = Vector2(514, 4)
 	root.add_child(buttons)
-	for spec in [["가방", _open_collection.bind(0)], ["도감", _open_collection.bind(1)], ["지도", _toggle_minimap]]:
+	buttons.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	buttons.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	buttons.offset_left = -8
+	buttons.offset_right = -8
+	buttons.offset_top = 7
+	buttons.add_theme_constant_override("separation", 3)
+	for spec in [
+		["가방", "bag", "Tab / I", _open_collection.bind(0)],
+		["도감", "book", "B", _open_collection.bind(1)],
+		["지도", "map", "M", _toggle_minimap],
+		["설정", "gear", "Esc", _open_settings],
+	]:
 		var b := Button.new()
 		b.text = spec[0]
+		b.icon = UiTheme.Icons.get_icon(spec[1])
+		b.tooltip_text = "%s  [%s]" % [spec[0], spec[2]]
 		b.focus_mode = Control.FOCUS_NONE
-		b.pressed.connect(spec[1])
+		b.pressed.connect(spec[3])
 		buttons.add_child(b)
 
 	_minimap = TextureRect.new()
@@ -157,7 +192,7 @@ func _build_hud() -> void:
 	_minimap.stretch_mode = TextureRect.STRETCH_SCALE
 	_minimap.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_minimap.size = Vector2(_world.width, _world.height) * MINIMAP_SCALE
-	_minimap.position = Vector2(636 - _minimap.size.x, 30)
+	_minimap.position = Vector2(629 - _minimap.size.x, 40)
 	_minimap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_minimap.draw.connect(_draw_minimap_dots)
 	root.add_child(_minimap)
@@ -166,45 +201,59 @@ func _build_hud() -> void:
 	_feed = VBoxContainer.new()
 	_feed.position = Vector2(8, 38)
 	_feed.size = Vector2(320, 64)
-	_feed.add_theme_constant_override("separation", 0)
+	_feed.add_theme_constant_override("separation", 3)
 	_feed.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_feed)
 
-	_zone_banner = _outlined_label()
-	_zone_banner.add_theme_font_size_override("font_size", 24)
-	_zone_banner.add_theme_constant_override("outline_size", 6)
-	_zone_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_zone_banner.position = Vector2(120, 60)
-	_zone_banner.size = Vector2(400, 32)
-	_zone_banner.modulate.a = 0.0
-	root.add_child(_zone_banner)
-
-	_hint_label = _outlined_label()
-	_hint_label.position = Vector2(8, 318)
-	_hint_label.size = Vector2(624, 36)
-	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var bottom := CenterContainer.new()
+	bottom.position = Vector2(0, 316)
+	bottom.size = Vector2(640, 36)
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bottom)
+	_hint_panel = PanelContainer.new()
+	_hint_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hint_panel.add_theme_stylebox_override("panel", UiTheme.frame(UiTheme.DEEP, 12, 5))
+	bottom.add_child(_hint_panel)
+	_hint_label = Label.new()
 	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	root.add_child(_hint_label)
+	_hint_panel.add_child(_hint_label)
 
 	_reel = ReelMinigame.new()
-	_reel.position = Vector2(590, 130)
+	_reel.position = Vector2(400, 74)
 	_reel.finished.connect(_on_minigame_finished)
 	root.add_child(_reel)
 
 	_arrows = ArrowMinigame.new()
-	_arrows.position = Vector2(190, 70)
+	_arrows.position = Vector2(160, 50)
 	_arrows.finished.connect(_on_minigame_finished)
 	root.add_child(_arrows)
 
 	_build_result_panel(root)
 
 	_collection = CollectionPanel.new()
-	_collection.closed.connect(_on_collection_closed)
 	root.add_child(_collection)
 
 	_dialogue = DialogueBox.new()
 	root.add_child(_dialogue)
+
+	_settings = SettingsPanel.new()
+	layer.add_child(_settings)
+	if not Lobby.has_nickname:
+		root.hide()
+		_settings.first_name_chosen.connect(root.show, CONNECT_ONE_SHOT)
+	for window in [_collection, _dialogue, _settings]:
+		window.visibility_changed.connect(_update_hint)
+
+
+func _stat(row: HBoxContainer, icon: Texture2D, color := UiTheme.PAPER) -> Label:
+	var symbol := TextureRect.new()
+	symbol.texture = icon
+	symbol.stretch_mode = TextureRect.STRETCH_KEEP_CENTERED
+	row.add_child(symbol)
+	var label := Label.new()
+	label.add_theme_color_override("font_color", color)
+	row.add_child(label)
+	return label
 
 
 func _outlined_label() -> Label:
@@ -217,17 +266,21 @@ func _outlined_label() -> Label:
 
 func _build_result_panel(root: Control) -> void:
 	_result_panel = PanelContainer.new()
-	_result_panel.position = Vector2(190, 110)
-	_result_panel.size = Vector2(260, 110)
+	_result_panel.position = Vector2(178, 126)
+	_result_panel.size = Vector2(284, 108)
 	_result_panel.visible = false
 	root.add_child(_result_panel)
+	_result_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 10)
 	_result_panel.add_child(row)
 	_result_icon = FishIconView.new()
 	_result_icon.custom_minimum_size = Vector2(64, 64)
 	row.add_child(_result_icon)
 	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(col)
 	_result_title = Label.new()
@@ -249,7 +302,9 @@ func _draw_minimap_dots() -> void:
 			_minimap.draw_rect(Rect2(a.position * s - Vector2(1, 1), Vector2(2, 2)), Color(1, 1, 1, 0.9))
 	if _local != null:
 		_minimap.draw_rect(Rect2(_local.position * s - Vector2(2, 2), Vector2(4, 4)), Color(1, 0.9, 0.3))
-	_minimap.draw_rect(Rect2(Vector2.ZERO, _minimap.size), Color(0, 0, 0, 0.6), false, 1.0)
+	var edge := Rect2(Vector2.ZERO, _minimap.size)
+	_minimap.draw_rect(edge.grow(2), UiTheme.INK, false, 2.0)
+	_minimap.draw_rect(edge.grow(0.5), UiTheme.PAPER, false, 1.0)
 
 
 func _toggle_minimap() -> void:
@@ -348,8 +403,9 @@ func _add_feed(text: String, color: Color) -> void:
 		_feed.remove_child(old)
 		old.queue_free()
 	var tw := l.create_tween()
-	tw.tween_interval(8.0)
-	tw.tween_property(l, "modulate:a", 0.0, 1.5)
+	tw.tween_interval(3.0)
+	tw.tween_property(l, "modulate:a", 0.0, 0.7)
+	tw.tween_callback(l.queue_free)
 
 
 # --- 이동 · 상호작용 --------------------------------------------------------
@@ -397,6 +453,8 @@ func _process(delta: float) -> void:
 func _update_free(delta: float) -> void:
 	if _local == null:
 		return
+	if not _ui_open() and _walk_hint_left > 0.0:
+		_walk_hint_left -= delta
 	var input := move_override
 	if input == Vector2.ZERO and not _ui_open():
 		input = Vector2(
@@ -433,7 +491,7 @@ func _update_free(delta: float) -> void:
 			best.highlighted = true
 	_fish_dir = -1 if best != null else _world.fishing_dir_at(_local.position, _local.dir)
 	_update_hint()
-	if autoplay and _fish_dir >= 0:
+	if autoplay and not _ui_open() and _fish_dir >= 0:
 		_start_charging()
 
 
@@ -469,11 +527,6 @@ func _update_zone() -> void:
 		return
 	_zone = z
 	_update_top()
-	_zone_banner.text = z
-	var tw := _zone_banner.create_tween()
-	tw.tween_property(_zone_banner, "modulate:a", 1.0, 0.3)
-	tw.tween_interval(1.4)
-	tw.tween_property(_zone_banner, "modulate:a", 0.0, 0.6)
 
 
 ## 테스트·디버그: 내 캐릭터를 옮긴다
@@ -488,7 +541,7 @@ func teleport_local(pos: Vector2, dir: int) -> void:
 
 
 func _ui_open() -> bool:
-	return _collection.visible or _dialogue.visible
+	return _collection.visible or _dialogue.visible or _settings.visible
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -496,6 +549,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_ESCAPE:
+				_open_settings()
+				get_viewport().set_input_as_handled()
+				return
 			KEY_TAB, KEY_I:
 				_open_collection(0)
 				get_viewport().set_input_as_handled()
@@ -564,6 +621,8 @@ func _start_charging() -> void:
 
 func _enter(s: State) -> void:
 	state = s
+	_fishing_shade.visible = s == State.REELING
+	_feed.visible = s != State.REELING
 	var shared := ""
 	match s:
 		State.FREE:
@@ -648,12 +707,13 @@ func _resolve_catch() -> void:
 	Sfx.play("rare" if rare else "catch")
 	_result_icon.fish = f
 	_result_title.text = f.display_name
-	_result_title.modulate = FishDB.rarity_color(f.rarity)
+	_result_title.add_theme_color_override("font_color", FishDB.rarity_color(f.rarity).lightened(0.15))
 	var lines := PackedStringArray()
-	lines.append("[%s]  x%d   기준가 %dG" % [FishDB.rarity_name(f.rarity), caught["quantity"], f.base_price])
+	lines.append("%s   × %d   기준가 %dG" % [FishDB.rarity_name(f.rarity), caught["quantity"], f.base_price])
 	if caught["first_time"]:
-		lines.append("처음 보는 물고기! 마을 도감관에 가져가 등록하자.")
-	lines.append(_flavor_line(f))
+		lines.append("첫 발견! 도감관에서 등록하세요.")
+	else:
+		lines.append(_flavor_line(f))
 	_result_text.text = "\n".join(lines)
 	_enter(State.RESULT)
 	cycle_finished.emit(true, f.id)
@@ -765,38 +825,57 @@ static func _dir_towards(from: Vector2, to: Vector2) -> int:
 
 
 func _open_collection(tab: int) -> void:
+	if _ui_open():
+		return
 	if state in [State.FREE, State.MESSAGE, State.RESULT, State.CONNECTING]:
 		_collection.open(tab)
 	else:
 		_flash_hint("지금은 가방을 열 수 없어요.")
 
 
-func _on_collection_closed() -> void:
-	_update_hint()
+func _open_settings() -> void:
+	if _ui_open():
+		return
+	if state in [State.FREE, State.MESSAGE, State.RESULT, State.CONNECTING]:
+		_settings.open()
+	else:
+		_flash_hint("낚시를 마친 뒤 설정을 열 수 있어요.", 1.2)
 
 
 # --- 표시 -----------------------------------------------------------------
 
 func _update_top() -> void:
-	if _top_label == null:
+	if _gold == null:
 		return
-	var busy := "  (통신 중…)" if Backend.busy else ""
+	_gold.text = "%dG" % GameState.balance
+	_rod.text = "Lv.%d" % GameState.rod_level
 	var pending := GameState.pending_registration().size()
-	_top_label.text = "골드 %d   낚싯대 Lv.%d   도감 %d/%d%s%s" % [
-		GameState.balance, GameState.rod_level, GameState.discovered_count(), FishDB.fish_list.size(),
-		" (+%d 등록 대기)" % pending if pending > 0 else "", busy]
-	var net := "오프라인 목업" if Backend.is_offline() else Backend.base_url
-	_room_label.text = "%s · %s · %d명 · %s" % [_world.map_name, _zone, Lobby.players.size(), net]
+	_dex.text = "%d/%d" % [GameState.discovered_count(), FishDB.fish_list.size()]
+	if pending > 0:
+		_dex.text += " +%d" % pending
+	_room_label.text = "%s  %d명" % [_zone if _zone != "" else _world.map_name, Lobby.players.size()]
+	if Backend.busy:
+		_room_label.text += " …"
 
 
 ## 잠깐 보여 줄 안내 (몇 초 동안 평소 안내를 덮는다)
 func _flash_hint(text: String, sec: float = 2.5) -> void:
+	_hint_label.custom_minimum_size.x = 580
+	_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint_label.max_lines_visible = 2
 	_hint_label.text = text
+	_hint_panel.visible = not _ui_open()
 	_flash_left = sec
 
 
 func _update_hint() -> void:
-	if _hint_label == null or _ui_open() or _flash_left > 0.0:
+	if _hint_label == null:
+		return
+	if _ui_open():
+		_hint_panel.hide()
+		return
+	if _flash_left > 0.0:
+		_hint_panel.show()
 		return
 	var t := ""
 	match state:
@@ -804,29 +883,32 @@ func _update_hint() -> void:
 			t = "항구에 접속하는 중…"
 		State.FREE:
 			if _target_npc != null:
-				t = "Space: %s와 이야기하기" % _target_npc.display_name
+				t = "Space   %s와 대화" % _target_npc.display_name
 			elif _fish_dir >= 0:
 				t = "Space를 꾹 눌렀다 떼서 던지기"
-			else:
-				t = "방향키/WASD 이동 · Shift 달리기 · Tab 가방 · B 도감 · M 지도\n바닷가에서 낚시하고, 마을에서 팔고 도감에 등록하자"
+			elif _walk_hint_left > 0.0:
+				t = "방향키 / WASD  이동     Shift  달리기     Esc  설정"
 		State.CHARGING:
 			t = "힘 모으는 중… 떼면 던진다"
 		State.CASTING, State.WAITING:
-			t = "입질을 기다리는 중… (!가 뜨면 바로 Space)"
+			t = "입질이 오면 Space를 누르세요"
 		State.BITE:
 			t = "지금이야! Space!"
 		State.REELING:
 			if minigame == "arrows":
-				t = "화살표를 순서대로 누르자! (← ↑ → ↓ / WASD)"
+				t = "노란 칸부터 순서대로 입력하세요   방향키 / WASD"
 			else:
-				t = "Space를 누르고 있으면 초록 구간이 올라간다\n물고기를 구간 안에 두자!"
+				t = "Space를 눌렀다 떼며 물고기를 초록 칸에 유지하세요"
 		State.RESOLVING:
-			t = "끌어올리는 중… (서버 확인)"
+			t = "끌어올리는 중…"
 		State.RESULT:
 			t = "Space로 계속"
 		State.BUSY:
 			t = ""
 		_:
 			return
+	_hint_panel.visible = not t.is_empty()
 	if _hint_label.text != t:
+		_hint_label.custom_minimum_size.x = 0
+		_hint_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 		_hint_label.text = t

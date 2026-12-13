@@ -48,6 +48,11 @@ bash tools/copy_assets.sh
 | 미니게임 ① 릴 감기: Space 누르고 있기 | 초록 잡기 구간이 올라갑니다. 물고기를 구간 안에 두면 진행도가 찹니다 |
 | 미니게임 ② 방향키: ← ↑ → ↓ / WASD | 화면에 뜬 화살표를 순서대로 누릅니다. 틀리면 시간이 깎입니다 |
 | Tab / I · B · M | 가방 · 도감 보기 · 미니맵 켜고 끄기 (Tab이나 Esc로 닫기) |
+| Esc · 오른쪽 위 설정 | 닉네임 변경과 소리 설정. 대화나 가방에서는 Esc로 해당 창을 닫습니다. 낚시 중에는 낚시를 마치고 열 수 있습니다. |
+
+첫 접속 시 닉네임을 1~10자로 입력하고 입장합니다. 앞뒤 공백은 제외합니다. 다음부터는 기기에 저장된 이름(`user://nickname.cfg`)으로 바로 입장합니다. 설정에서 새 이름을 입력하고 **변경** 또는 Enter를 누르면 오프라인에서는 즉시 반영됩니다. 온라인에서는 다음 입장이나 재접속 때 새 이름을 보내며 실제 표시 이름은 서버가 정합니다.
+
+전체 음량, 배경음, 효과음을 각각 0~100%로 조절할 수 있습니다. 소리는 즉시 바뀌며 전체 음소거를 풀면 이전 음량으로 돌아옵니다. 기본값은 전체 100%, 배경음 32%, 효과음 100%입니다. 설정은 기기별로 `user://audio.cfg`에 자동 저장됩니다. `--no-save`로 실행하면 저장된 설정을 읽거나 덮어쓰지 않습니다.
 
 입질마다 두 미니게임 중 하나가 무작위로 나옵니다.
 
@@ -135,7 +140,7 @@ scripts/
     backend.gd         HTTP API 계층: fish() / sell() / upgrade() / fetch_profile(). 멱등성 키·재시도
     game_state.gd      잔액·가방·낚싯대 단계(서버 응답 캐시) + 도감(클라이언트 저장)
     lobby.gd           실시간 방: 플레이어 목록·위치·상태·획득 알림. 메시지 프로토콜 정의
-    sfx.gd             효과음·BGM
+    sfx.gd             효과음·BGM 재생, 음량·음소거 저장
   data/fish_data.gd    물고기 Resource (class_name FishData)
   net/
     backend_result.gd  응답 봉투 파싱, 10진 문자열 정수 변환, 재시도 판단
@@ -155,6 +160,8 @@ scripts/
     dialogue_box.gd      대화창 (글자 하나씩, 선택지)
     fish_icon_view.gd    물고기 아이콘 (텍스처 없으면 도형, 못 잡았으면 실루엣)
     ui_theme.gd          HUD 공용 테마
+    pixel_icons.gd       메뉴와 소리 설정용 도트 아이콘
+    settings_panel.gd    첫 입장, 닉네임 변경, 소리 설정
 tests/                 smoke_test, screenshot
 tools/copy_assets.sh   에셋 사본 만들기
 tools/gen_map.py       맵 JSON 만들기 (해안선·길·건물·NPC 위치를 고친 뒤 `py tools/gen_map.py`)
